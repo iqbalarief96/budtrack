@@ -3,6 +3,7 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import GoogleButton from '../GoogleButton'
 
 const SignUpPage = () => {
   const router = useRouter()
@@ -66,6 +67,14 @@ const SignUpPage = () => {
               {error}
             </div>
           )}
+
+          <GoogleButton label="Daftar dengan Google" />
+
+          <div className="flex items-center gap-3 my-5">
+            <div className="flex-1 h-px bg-gray-200" />
+            <span className="text-sm text-gray-400">atau</span>
+            <div className="flex-1 h-px bg-gray-200" />
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>

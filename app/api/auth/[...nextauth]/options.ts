@@ -1,12 +1,32 @@
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import { compare } from 'bcrypt'
 import CredentialsProvider from 'next-auth/providers/credentials'
+import GoogleProvider from 'next-auth/providers/google'
 import { NextAuthOptions } from 'next-auth'
 import prisma from '@/lib/prisma'
+
+const DEFAULT_CATEGORIES = [
+  { name: 'Makanan', type: 'EXPENSE', color: '#F44336' },
+  { name: 'Transportasi', type: 'EXPENSE', color: '#FF9800' },
+  { name: 'Hiburan', type: 'EXPENSE', color: '#9C27B0' },
+  { name: 'Belanja', type: 'EXPENSE', color: '#4CAF50' },
+  { name: 'Tagihan', type: 'EXPENSE', color: '#2196F3' },
+  { name: 'Kebutuhan', type: 'EXPENSE', color: '#607D8B' },
+  { name: 'Gaji', type: 'INCOME', color: '#4CAF50' },
+  { name: 'Bonus', type: 'INCOME', color: '#8BC34A' },
+  { name: 'Hadiah', type: 'INCOME', color: '#CDDC39' },
+  { name: 'Pendapatan Lain', type: 'INCOME', color: '#009688' },
+]
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
   providers: [
+    GoogleProvider({
+      clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+      // Google selalu verifikasi email; izinkan link ke akun email/password yang sudah ada
+      allowDangerousEmailAccountLinking: true,
+    }),
     CredentialsProvider({
       name: 'credentials',
       credentials: {
@@ -97,6 +117,22 @@ export const authOptions: NextAuthOptions = {
         }
       }
     }
+  },
+  events: {
+    // next-auth v4 memanggil createUser juga saat LINK akun Google ke user email yang sudah ada,
+    // jadi bikin idempotent: cuma isi kalau belum punya wallet/kategori.
+    async createUser({ user }) {
+      if ((await prisma.wallet.count({ where: { userId: user.id } })) === 0) {
+        await prisma.wallet.create({
+          data: { name: 'Dompet Utama', balance: 0, isDefault: true, userId: user.id },
+        })
+      }
+      if ((await prisma.category.count({ where: { userId: user.id } })) === 0) {
+        await prisma.category.createMany({
+          data: DEFAULT_CATEGORIES.map((c) => ({ ...c, userId: user.id })),
+        })
+      }
+    },
   },
   pages: {
     signIn: '/auth/signin',
