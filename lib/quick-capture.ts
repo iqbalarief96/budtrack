@@ -4,6 +4,8 @@ import { autoTrackTransactionToGoals } from '@/app/api/transactions/auto-track-g
 import { detectSavingsType } from '@/lib/savingsTracker'
 import { autoLinkSavingsToGoal } from '@/lib/savingsGoalAutoLink'
 import { parseNaturalCapture } from '@/lib/nl-capture'
+import { parseSignedLedger, type SignedLedgerEntry } from '@/lib/signed-ledger'
+import { generateAIResponse } from '@/lib/ai'
 
 export type QuickCaptureParsed = {
   description: string
@@ -29,6 +31,8 @@ export type QuickCaptureResult = {
     category: string
     date: string
   }
+  /** Present when one paste created several transactions. */
+  items?: QuickCaptureResult['data'][]
 }
 
 export const QUICK_CAPTURE_FORMAT_ERROR =
@@ -341,6 +345,8 @@ export async function resolveNaturalCategory(
   categories: Array<{ id: string; name: string }>
 ): Promise<string> {
   const target = normDesc(note)
+  const exactCategory = categories.find((c) => normDesc(c.name) === target)
+  if (exactCategory) return exactCategory.name
   const history = await prisma.transaction.findMany({
     where: { userId, categoryId: { not: null }, description: { not: null } },
     select: { description: true, categoryId: true },
@@ -390,6 +396,225 @@ export async function resolveNaturalCategory(
     if (generic) return generic.name
   }
   return candidates[0] || 'Lain-lain'
+}
+
+type CategoryChoice = { id: string; name: string; type: string }
+
+function providerApiKey(settings: {
+  provider: string | null
+  apiKey: string | null
+  deepseekApiKey: string | null
+  openrouterApiKey: string | null
+  zaiApiKey: string | null
+  customApiKey: string | null
+}): string | null {
+  const provider = settings.provider?.toLowerCase()
+  if (provider === 'deepseek') return settings.deepseekApiKey || settings.apiKey
+  if (provider === 'openrouter') return settings.openrouterApiKey || settings.apiKey
+  if (provider === 'zai') return settings.zaiApiKey || settings.apiKey
+  if (provider === 'custom') return settings.customApiKey || settings.apiKey
+  return settings.apiKey
+}
+
+function categoryByName(categories: CategoryChoice[], name: string, type: 'INCOME' | 'EXPENSE') {
+  const query = name.trim().toLowerCase()
+  const sameType = categories.filter((c) => c.type === type || c.type === 'BOTH')
+  return sameType.find((c) => c.name.toLowerCase() === query)
+    || sameType.find((c) => c.name.toLowerCase().includes(query) || query.includes(c.name.toLowerCase()))
+}
+
+/**
+ * One call classifies every unresolved line. The model may only return a name
+ * from the user's category list; anything else is discarded.
+ */
+async function classifyWithUserProvider(
+  userId: string,
+  rows: Array<{ index: number; description: string; type: 'INCOME' | 'EXPENSE' }>,
+  categories: CategoryChoice[],
+): Promise<Map<number, string>> {
+  const found = new Map<number, string>()
+  if (!rows.length) return found
+  const settings = await prisma.userSettings.findUnique({
+    where: { userId },
+    select: {
+      provider: true, apiKey: true, deepseekApiKey: true, openrouterApiKey: true,
+      zaiApiKey: true, customApiKey: true, customEndpoint: true, selectedModel: true,
+    },
+  })
+  const apiKey = settings ? providerApiKey(settings) : null
+  if (!settings?.provider || !settings.selectedModel || !apiKey) return found
+
+  const names = [...new Set(categories.map((c) => c.name))]
+  let answer = ''
+  try {
+    answer = await generateAIResponse({
+      provider: settings.provider,
+      apiKey,
+      model: settings.selectedModel,
+      customEndpoint: settings.provider.toLowerCase() === 'custom' ? settings.customEndpoint : null,
+      temperature: 0,
+      maxTokens: 500,
+      timeoutMs: 20000,
+      prompt: [
+        'Pilih kategori transaksi dari daftar yang diberikan.',
+        'Balas HANYA JSON array: [{"i":0,"category":"nama persis dari daftar"}].',
+        'Jangan membuat kategori baru. Kalau tidak yakin, pakai "Lain-lain".',
+        `Kategori: ${JSON.stringify(names)}`,
+        `Transaksi: ${JSON.stringify(rows.map((r) => ({ i: r.index, type: r.type, description: r.description })))}`,
+      ].join('\n'),
+    })
+  } catch (error) {
+    console.warn('Signed ledger AI classification skipped:', error instanceof Error ? error.message : error)
+    return found
+  }
+
+  const json = answer.match(/\[[\s\S]*\]/)?.[0]
+  let parsed: unknown
+  try {
+    parsed = json ? JSON.parse(json) : null
+  } catch {
+    return found
+  }
+  if (!Array.isArray(parsed)) return found
+  for (const row of parsed) {
+    const source = rows.find((r) => r.index === Number(row?.i))
+    const match = source ? categoryByName(categories, String(row?.category ?? ''), source.type) : undefined
+    if (source && match) found.set(source.index, match.name)
+  }
+  return found
+}
+
+async function inferUnsignedDirection(
+  userId: string,
+  description: string,
+  categories: CategoryChoice[],
+): Promise<'INCOME' | 'EXPENSE'> {
+  const exact = categories.find((c) => normDesc(c.name) === normDesc(description))
+  if (exact?.type === 'INCOME' || exact?.type === 'EXPENSE') return exact.type
+  const intent = parseNaturalCapture(`${description} 1000`)?.intent
+  if (intent && !intent.isFallback) return intent.type
+  const history = await prisma.transaction.findMany({
+    where: { userId, description: { not: null } },
+    select: { description: true, type: true },
+    orderBy: { date: 'desc' },
+    take: 300,
+  })
+  const target = normDesc(description)
+  if (!target) return 'EXPENSE'
+  const counts = new Map<'INCOME' | 'EXPENSE', number>()
+  for (const row of history) {
+    if (!row.description) continue
+    if (row.type !== 'INCOME' && row.type !== 'EXPENSE') continue
+    // A longer note can mention several unrelated purchases. Never borrow its direction.
+    if (normDesc(row.description) !== target) continue
+    counts.set(row.type, (counts.get(row.type) ?? 0) + 1)
+  }
+  const income = counts.get('INCOME') ?? 0
+  const expense = counts.get('EXPENSE') ?? 0
+  if (income !== expense && income + expense > 0) return income > expense ? 'INCOME' : 'EXPENSE'
+  return 'EXPENSE'
+}
+
+async function resolveSignedCategory(
+  userId: string,
+  entry: SignedLedgerEntry & { type: 'INCOME' | 'EXPENSE' },
+  categories: CategoryChoice[],
+  aiCategory?: string,
+): Promise<string> {
+  if (aiCategory) return aiCategory
+  const intent = parseNaturalCapture(`${entry.description} 1000`)?.intent
+  const candidates = intent?.categoryCandidates ?? []
+  const resolved = await resolveNaturalCategory(
+    userId,
+    entry.description,
+    candidates,
+    Boolean(intent?.isFallback ?? true),
+    categories,
+  )
+  return categoryByName(categories, resolved, entry.type)?.name
+    || categories.find((c) => (c.type === entry.type || c.type === 'BOTH') && /^(lain-lain|others)$/i.test(c.name))?.name
+    || categories.find((c) => c.type === entry.type || c.type === 'BOTH')?.name
+    || ''
+}
+
+export async function createSignedLedgerCapture(
+  userId: string,
+  rawText: string,
+  hint?: Pick<CaptureHint, 'defaultWalletName' | 'walletName' | 'date'>,
+): Promise<QuickCaptureResult | null> {
+  const entries = parseSignedLedger(rawText)
+  if (!entries) {
+    // Never let the single-transaction parser consume a broken batch.
+    if (/\S[^\n]*\n\s*\S/.test(rawText)) {
+      throw new Error('Format beberapa baris tidak lengkap. Tulis nama dan tanggal atau tanda, lalu nominal di baris berikutnya. Belum ada transaksi tersimpan.')
+    }
+    return null
+  }
+
+  const dated = entries.map((entry) => {
+    if (!entry.dateText) return { ...entry, date: hint?.date }
+    const date = tryParseDateToken(entry.dateText)
+    if (!date) {
+      throw new Error(`Tanggal "${entry.dateText}" di "${entry.description}" tidak kebaca. Contoh: 1/1/27, 1 jan, kemarin.`)
+    }
+    return { ...entry, date }
+  })
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { categories: { select: { id: true, name: true, type: true } } },
+  })
+  if (!user) throw new Error('User tidak ditemukan.')
+  if (!user.categories.length) throw new Error('Belum ada kategori. Buat kategori dulu di BudTrack.')
+
+  const directed = await Promise.all(dated.map(async (entry) => ({
+    ...entry,
+    type: entry.type ?? await inferUnsignedDirection(userId, entry.description, user.categories),
+  })))
+  const preliminary = await Promise.all(directed.map((entry) =>
+    resolveSignedCategory(userId, entry, user.categories),
+  ))
+  const unresolved = directed.flatMap((entry, index) => (
+    preliminary[index] && !/^(lain-lain|others)$/i.test(preliminary[index])
+      ? []
+      : [{ index, description: entry.description, type: entry.type }]
+  ))
+  const ai = await classifyWithUserProvider(userId, unresolved, user.categories)
+
+  const items: QuickCaptureResult['data'][] = []
+  const lines: string[] = []
+  for (const [index, entry] of directed.entries()) {
+    const categoryName = ai.get(index) || preliminary[index]
+    if (!categoryName) {
+      throw new Error(`Tidak ada kategori ${entry.type} untuk "${entry.description}".`)
+    }
+    try {
+      const created = await createQuickCaptureTransaction(userId, entry.description, {
+        amount: entry.amount,
+        description: entry.description,
+        categoryName,
+        forceType: entry.type,
+        walletName: hint?.walletName,
+        defaultWalletName: hint?.defaultWalletName,
+        date: entry.date,
+      })
+      items.push(created.data)
+      lines.push(created.message.replace(/^✅ Tercatat/, '•').replace(': ', ' '))
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'gagal simpan'
+      throw new Error(
+        items.length
+          ? `${items.length} baris sudah tercatat, baris "${entry.description}" gagal: ${reason}`
+          : reason,
+      )
+    }
+  }
+
+  return {
+    message: [`✅ ${items.length} transaksi tercatat`, ...lines].join('\n'),
+    data: items[0],
+    items,
+  }
 }
 
 const WALLET_MARKERS = ['dompet', 'wallet', 'dari', 'pakai', 'pake', 'via', 'ke']
@@ -749,7 +974,11 @@ export async function createQuickCaptureTransaction(
   const signSymbol = transactionType === 'INCOME' ? '+' : '-'
 
   const dateBadge = isCustomDate
-    ? ` (${new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' }).format(date)})`
+    ? ` (${new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+      }).format(date)})`
     : ''
 
   return {

@@ -2,7 +2,7 @@ import { NextResponse, NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
-import { createQuickCaptureTransaction } from '@/lib/quick-capture'
+import { createQuickCaptureTransaction, createSignedLedgerCapture } from '@/lib/quick-capture'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const result = await createQuickCaptureTransaction(session.user.id, rawText)
+    const result = await createSignedLedgerCapture(session.user.id, rawText) ?? await createQuickCaptureTransaction(session.user.id, rawText)
 
     try {
       revalidatePath('/dashboard')
@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: result.message,
       data: result.data,
+      ...(result.items ? { items: result.items, count: result.items.length } : {}),
     })
   } catch (error: any) {
     console.error('Quick text capture error:', error)

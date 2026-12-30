@@ -1,7 +1,7 @@
 import { NextResponse, NextRequest } from 'next/server'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
-import { createQuickCaptureTransaction } from '@/lib/quick-capture'
+import { createQuickCaptureTransaction, createSignedLedgerCapture } from '@/lib/quick-capture'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const result = await createQuickCaptureTransaction(user.id, rawText)
+    const result = await createSignedLedgerCapture(user.id, rawText) ?? await createQuickCaptureTransaction(user.id, rawText)
 
     try {
       revalidatePath('/dashboard')
@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
       success: true,
       message: result.message,
       data: result.data,
+      ...(result.items ? { items: result.items, count: result.items.length } : {}),
     })
   } catch (error: any) {
     console.error('Quick capture error:', error)

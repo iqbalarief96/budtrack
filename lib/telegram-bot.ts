@@ -1,6 +1,6 @@
 import prisma from '@/lib/prisma'
 import { withComputedBalances } from '@/lib/walletBalance'
-import { createQuickCaptureTransaction } from '@/lib/quick-capture'
+import { createQuickCaptureTransaction, createSignedLedgerCapture } from '@/lib/quick-capture'
 
 /**
  * Two-way Telegram bot for BudTrack (suami-istri group capture).
@@ -46,12 +46,12 @@ export function isBotAddressed(
   return tokens.some((t) => t.startsWith('@') && addressMatches(text, t, identity))
 }
 
-function stripOwnMention(text: string, identity?: BotIdentity): string {
+export function stripOwnMention(text: string, identity?: BotIdentity): string {
   const trimmed = (text ?? '').trim()
   const own = (identity?.username ?? '').replace(/^@/, '').trim()
   if (!own) return trimmed
   const escaped = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return trimmed.replace(new RegExp(`(^|\\s)@${escaped}\\b`, 'gi'), '$1').replace(/\s{2,}/g, ' ').trim()
+  return trimmed.replace(new RegExp(`(^|\\s)@${escaped}\\b`, 'gi'), '$1').replace(/[ \t]{2,}/g, ' ').trim()
 }
 
 const HELP_TEXT = [
@@ -60,7 +60,7 @@ const HELP_TEXT = [
   '*Catat transaksi*',
   '`makan siang 35rb`',
   '`gaji 8jt du`',
-  '`tabungan emas 500rb kemarin`',
+  '`Gaji Bulanan + 1/1/27` lalu baris `5.123.456` (+ masuk / - keluar, tanggal opsional)',
   '',
   '*Lihat data*',
   '`/terakhir [jumlah] [du|selly]`',
@@ -233,6 +233,24 @@ export async function handleTelegramUpdate(
 
   try {
     const walletHint = actor.defaultWalletName ? { defaultWalletName: actor.defaultWalletName } : undefined
+    const ledger = await createSignedLedgerCapture(actor.user.id, raw, walletHint)
+    if (ledger?.items?.length) {
+      const logs = []
+      for (const tx of ledger.items) {
+        logs.push(await prisma.telegramCaptureLog.create({
+          data: {
+            chatId, telegramId, actorId: actor.id, rawText: raw,
+            transactionId: tx.id, amount: tx.amount, status: 'COMMITTED',
+          },
+        }))
+      }
+      const first = logs[0].id.slice(-6)
+      const last = logs[logs.length - 1].id.slice(-6)
+      return {
+        text: [ledger.message, '', `_/batal membatalkan satu baris, dari #${last} sampai #${first}._`].join('\n'),
+        replyTo: msg.message_id,
+      }
+    }
     const result = await createQuickCaptureTransaction(actor.user.id, raw, walletHint)
     const tx = result.data
     const log = await prisma.telegramCaptureLog.create({
