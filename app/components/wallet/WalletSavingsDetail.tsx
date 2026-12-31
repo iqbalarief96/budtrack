@@ -121,7 +121,7 @@ export default function WalletSavingsDetail({
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 text-center">
         <p className="text-gray-600">No savings data found for this wallet.</p>
         <p className="text-sm text-gray-500 mt-2">
-          Create transactions with "Savings" category to track your savings.
+          Create transactions with &quot;Savings&quot; category to track your savings.
         </p>
       </div>
     )

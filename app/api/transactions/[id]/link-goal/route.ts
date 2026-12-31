@@ -9,8 +9,9 @@ import { linkTransactionToGoal, unlinkTransactionFromGoal } from '@/lib/savingsG
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -47,8 +48,9 @@ export async function POST(
  */
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

@@ -585,7 +585,7 @@ export default function WeddingPlanner() {
               <FiGift className="text-blue-500 w-6 h-6" />
             </div>
             <h3 className="text-lg font-semibold text-center">Gifts</h3>
-            <p className="text-sm text-gray-500 text-center mt-2">Track gifts and 'seserahan'</p>
+            <p className="text-sm text-gray-500 text-center mt-2">Track gifts and &apos;seserahan&apos;</p>
           </div>
         </Link>
 

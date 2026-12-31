@@ -17,8 +17,9 @@ const createInviteSchema = z.object({
 // GET /api/groups/[groupId]/invites - Get all invites for a group
 export async function GET(
   request: NextRequest,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     
@@ -74,8 +75,9 @@ export async function GET(
 // POST /api/groups/[groupId]/invites - Create a new invite for a group
 export async function POST(
   request: NextRequest,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     

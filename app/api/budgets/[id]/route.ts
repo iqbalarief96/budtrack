@@ -7,8 +7,9 @@ import type { Budget } from '@/app/types/budget';
 // DELETE /api/budgets/[id] - Delete a budget
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   const session = await getServerSession(authOptions);
 
   if (!session?.user) {

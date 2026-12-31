@@ -14,7 +14,8 @@ function formatDateToICS(value: string | Date) {
   return `${year}${month}${day}T090000Z`
 }
 
-export async function GET(request: NextRequest, { params }: { params: { cardId: string } }) {
+export async function GET(request: NextRequest, { params: routeParams }: { params: Promise<{ cardId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

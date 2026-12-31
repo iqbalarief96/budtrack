@@ -84,7 +84,7 @@ export const MigrateWalletTypesButton: React.FC = () => {
       </h3>
       <p className="text-sm text-gray-600 mb-4">
         Otomatis update tipe wallet berdasarkan transaksi tabungan yang ada. 
-        Wallet dengan transaksi EXPENSE kategori "Savings" akan diubah menjadi tipe "SAVINGS".
+        Wallet dengan transaksi EXPENSE kategori &quot;Savings&quot; akan diubah menjadi tipe &quot;SAVINGS&quot;.
       </p>
       
       {message && (

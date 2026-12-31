@@ -9,8 +9,9 @@ const dbClient = prisma || prismaFallback;
 // GET specific rundown item (Optional)
 export async function GET(
   request: Request,
-  { params }: { params: { id: string, rundownId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, rundownId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -27,8 +28,9 @@ export async function GET(
 // PUT (update) a specific rundown item by ID
 export async function PUT(
   request: Request,
-  { params }: { params: { id: string, rundownId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, rundownId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -96,8 +98,9 @@ export async function PUT(
 // DELETE a specific rundown item by ID
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string, rundownId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, rundownId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

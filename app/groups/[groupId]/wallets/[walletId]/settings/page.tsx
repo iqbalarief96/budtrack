@@ -2,13 +2,14 @@
 
 import React, { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { ArrowLeft, Users } from 'lucide-react'
 
-export default function GroupWalletSettingsPage({ params }: { params: { groupId: string; walletId: string } }) {
+export default function GroupWalletSettingsPage() {
+  const params = useParams<{ groupId: string; walletId: string }>()
   const { data: session } = useSession()
   const router = useRouter()
   

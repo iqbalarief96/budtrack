@@ -15,8 +15,9 @@ try {
 // PATCH - Update group settings
 export async function PATCH(
   request: Request,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     // Check authentication
     const session = await getServerSession(authOptions)

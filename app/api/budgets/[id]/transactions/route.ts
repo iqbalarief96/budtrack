@@ -9,8 +9,9 @@ import prisma from '@/lib/prisma'
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session || !session.user) {

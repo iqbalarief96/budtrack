@@ -13,8 +13,9 @@ const resetGoalSchema = z.object({
 // Reset goal progress to specific value
 export async function POST(
   req: Request,
-  { params }: { params: { goalId: string } }
+  { params: routeParams }: { params: Promise<{ goalId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

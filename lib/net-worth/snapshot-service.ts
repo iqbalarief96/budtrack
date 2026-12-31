@@ -169,32 +169,14 @@ export class SnapshotService {
     const now = new Date();
     const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    let startDate: Date;
+    const months = { '3M': 3, '6M': 6, '1Y': 12, ALL: 0 }[filter.period];
+    if (!months) return { endDate };
 
-    switch (filter.period) {
-      case '3M':
-        startDate = new Date(now);
-        startDate.setMonth(startDate.getMonth() - 3);
-        break;
-      case '6M':
-        startDate = new Date(now);
-        startDate.setMonth(startDate.getMonth() - 6);
-        break;
-      case '1Y':
-        startDate = new Date(now);
-        startDate.setFullYear(startDate.getFullYear() - 1);
-        break;
-      case 'ALL':
-      default:
-        return { endDate };
-    }
-
-    // Normalize start date to beginning of day
-    startDate = new Date(
-      startDate.getFullYear(),
-      startDate.getMonth(),
-      startDate.getDate()
-    );
+    // Clamp before subtracting months: September 31 would roll into October.
+    const year = now.getFullYear();
+    const month = now.getMonth() - months;
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    const startDate = new Date(year, month, Math.min(now.getDate(), lastDay));
 
     return { startDate, endDate };
   }

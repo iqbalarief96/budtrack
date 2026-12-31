@@ -20,8 +20,9 @@ const SAVINGS_KEYWORD_MAPPINGS = [
 
 export async function POST(
     request: NextRequest,
-    { params }: { params: { goalId: string } }
+    { params: routeParams }: { params: Promise<{ goalId: string }> }
 ) {
+  const params = await routeParams
     try {
         const session = await getServerSession(authOptions);
 

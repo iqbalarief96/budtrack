@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma';
 // PUT /api/alerts/[alertId]/read - Mark an alert as read
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { alertId: string } }
+  { params: routeParams }: { params: Promise<{ alertId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     

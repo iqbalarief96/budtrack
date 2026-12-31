@@ -8,8 +8,9 @@ const prismaFallback = new PrismaClient();
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -49,8 +50,9 @@ export async function GET(
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -83,8 +85,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

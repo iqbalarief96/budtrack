@@ -212,8 +212,8 @@ export default function SubCategoriesSection({ categories, onRefresh }: SubCateg
           <div>
             <h3 className="font-medium text-blue-800">About Sub-Categories</h3>
             <p className="text-sm text-blue-700 mt-1">
-              Sub-categories allow you to organize your finances with greater detail. For example, under "Food" you might have "Groceries" 
-              and "Restaurants" as sub-categories. This enables more granular reports and insights.
+              Sub-categories allow you to organize your finances with greater detail. For example, under &quot;Food&quot; you might have &quot;Groceries&quot;
+              and &quot;Restaurants&quot; as sub-categories. This enables more granular reports and insights.
             </p>
           </div>
         </div>

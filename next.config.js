@@ -13,14 +13,11 @@ const securityHeaders = [
 
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
   poweredByHeader: false,
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]
   },
-  experimental: {
-    serverComponentsExternalPackages: ['pdf-parse', 'pdfjs-dist'],
-  },
+  serverExternalPackages: ['pdf-parse', 'pdfjs-dist'],
   typescript: {
     // !! WARN !!
     // Dangerously allow production builds to successfully complete even if

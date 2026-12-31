@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma'
 // DELETE /api/goals/[goalId]/activities/[activityId]
 export async function DELETE(
   req: Request,
-  { params }: { params: { goalId: string, activityId: string } }
+  { params: routeParams }: { params: Promise<{ goalId: string, activityId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

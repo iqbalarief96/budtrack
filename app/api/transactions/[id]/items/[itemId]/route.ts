@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma';
 // PUT /api/transactions/[id]/items/[itemId] - Update existing item
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string; itemId: string } }
+  { params: routeParams }: { params: Promise<{ id: string; itemId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -73,8 +74,9 @@ export async function PUT(
 // DELETE /api/transactions/[id]/items/[itemId] - Delete item
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string; itemId: string } }
+  { params: routeParams }: { params: Promise<{ id: string; itemId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {

@@ -9,8 +9,9 @@ const dbClient = prisma || prismaFallback;
 // GET all gift items for a specific wedding
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -38,8 +39,9 @@ export async function GET(
 // POST a new gift item for a specific wedding
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

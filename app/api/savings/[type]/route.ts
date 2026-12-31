@@ -12,8 +12,9 @@ import { getSavingsByType, SavingsType } from '@/lib/savingsTracker'
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { type: string } }
+  { params: routeParams }: { params: Promise<{ type: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

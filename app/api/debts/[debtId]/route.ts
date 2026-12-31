@@ -7,7 +7,8 @@ import prisma from '@/lib/prisma'
  * GET /api/debts/[debtId]
  * Fetch a specific debt with all payment history
  */
-export async function GET(req: NextRequest, { params }: { params: { debtId: string } }) {
+export async function GET(req: NextRequest, { params: routeParams }: { params: Promise<{ debtId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest, { params }: { params: { debtId: stri
  * PATCH /api/debts/[debtId]
  * Update a debt entry
  */
-export async function PATCH(req: NextRequest, { params }: { params: { debtId: string } }) {
+export async function PATCH(req: NextRequest, { params: routeParams }: { params: Promise<{ debtId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -100,7 +102,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { debtId: st
  * DELETE /api/debts/[debtId]
  * Delete a debt entry (or mark as inactive)
  */
-export async function DELETE(req: NextRequest, { params }: { params: { debtId: string } }) {
+export async function DELETE(req: NextRequest, { params: routeParams }: { params: Promise<{ debtId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

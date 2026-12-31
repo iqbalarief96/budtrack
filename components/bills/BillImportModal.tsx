@@ -114,7 +114,7 @@ export default function BillImportModal({ onClose, onImportComplete }: BillImpor
               <FiRepeat className="mx-auto text-gray-400 mb-4" size={48} />
               <h3 className="text-lg font-medium text-gray-900 mb-2">No Candidates Found</h3>
               <p className="text-gray-600">
-                All your recurring transactions are already linked to bills, or you don't have any recurring transactions yet.
+                All your recurring transactions are already linked to bills, or you don&apos;t have any recurring transactions yet.
               </p>
             </div>
           ) : (

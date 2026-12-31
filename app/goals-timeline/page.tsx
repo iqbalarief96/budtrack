@@ -193,7 +193,7 @@ export default function GoalsTimelinePage() {
             <div>
               <h1 className="text-2xl font-bold">Financial Goals Timeline</h1>
               <p className="text-indigo-100">
-                Track when you'll achieve your financial goals
+                Track when you&apos;ll achieve your financial goals
               </p>
             </div>
           </div>

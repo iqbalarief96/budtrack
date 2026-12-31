@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import {
   Tabs,
   TabsContent,
@@ -105,7 +105,8 @@ interface GroupWallet {
   icon: string | null
 }
 
-export default function GroupDetailPage({ params }: { params: { groupId: string } }) {
+export default function GroupDetailPage() {
+  const params = useParams<{ groupId: string }>()
   const { data: session } = useSession()
   const router = useRouter()
   const { toast } = useToast()
@@ -934,7 +935,7 @@ export default function GroupDetailPage({ params }: { params: { groupId: string 
                       <div className="flex justify-between items-center">
                         <div>
                           <h4 className="font-medium">Group Name</h4>
-                          <p className="text-sm text-muted-foreground">Change your group's name</p>
+                          <p className="text-sm text-muted-foreground">Change your group&apos;s name</p>
                         </div>
                         <Button variant="outline" size="sm" onClick={() => setShowRenameModal(true)}>
                           <Edit className="h-4 w-4 mr-2" />
@@ -967,7 +968,7 @@ export default function GroupDetailPage({ params }: { params: { groupId: string 
                       <div className="flex justify-between items-center">
                         <div>
                           <h4 className="font-medium">Export Data</h4>
-                          <p className="text-sm text-muted-foreground">Download your group's financial data</p>
+                          <p className="text-sm text-muted-foreground">Download your group&apos;s financial data</p>
                         </div>
                         <Button variant="outline" size="sm" onClick={handleExportData}>
                           <Download className="h-4 w-4 mr-2" />

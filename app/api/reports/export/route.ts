@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import prisma from '@/lib/prisma'
-import * as XLSX from 'xlsx'
+import writeXlsxFile from 'write-excel-file/node'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { generateAIResponse } from '@/lib/ai'
@@ -60,7 +60,10 @@ export async function POST(request: NextRequest) {
         filename = `${reportType}_report.pdf`
         break;
       case 'excel':
-        buffer = generateExcel(data, reportType)
+        if (!['summary', 'transactions', 'categories', 'trends'].includes(reportType)) {
+          return NextResponse.json({ error: 'Unsupported spreadsheet report' }, { status: 400 })
+        }
+        buffer = await generateExcel(data, reportType)
         contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         filename = `${reportType}_report.xlsx`
         break
@@ -951,8 +954,12 @@ async function generatePDF(data: any, reportType: string, startDate: string, end
   }
 }
 
-function generateExcel(data: any, reportType: string): Buffer {
-  const workbook = XLSX.utils.book_new()
+function generateExcel(data: any, reportType: string): Promise<Buffer> {
+  const sheets: { sheet: string; data: string[][] }[] = []
+  function addSheet(sheet: string, rows: string[][]) {
+    // Only text belongs in reports, never cell options from request data.
+    sheets.push({ sheet, data: rows.map(row => row.map(value => String(value ?? ''))) })
+  }
   
   switch (reportType) {
     case 'summary': {
@@ -978,8 +985,7 @@ function generateExcel(data: any, reportType: string): Buffer {
         })
       }
       
-      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData)
-      XLSX.utils.book_append_sheet(workbook, summarySheet, 'Summary')
+      addSheet('Summary', summaryData)
       break
     }
     
@@ -1003,8 +1009,7 @@ function generateExcel(data: any, reportType: string): Buffer {
         })
       }
       
-      const transactionsSheet = XLSX.utils.aoa_to_sheet(transactionsData)
-      XLSX.utils.book_append_sheet(workbook, transactionsSheet, 'Transactions')
+      addSheet('Transactions', transactionsData)
       break
     }
     
@@ -1026,8 +1031,7 @@ function generateExcel(data: any, reportType: string): Buffer {
         })
       }
       
-      const expenseCategoriesSheet = XLSX.utils.aoa_to_sheet(expenseCategoriesData)
-      XLSX.utils.book_append_sheet(workbook, expenseCategoriesSheet, 'Expense Categories')
+      addSheet('Expense Categories', expenseCategoriesData)
       
       // Income Categories sheet
       const incomeCategoriesData = [
@@ -1046,8 +1050,7 @@ function generateExcel(data: any, reportType: string): Buffer {
         })
       }
       
-      const incomeCategoriesSheet = XLSX.utils.aoa_to_sheet(incomeCategoriesData)
-      XLSX.utils.book_append_sheet(workbook, incomeCategoriesSheet, 'Income Categories')
+      addSheet('Income Categories', incomeCategoriesData)
       break
     }
     
@@ -1070,14 +1073,12 @@ function generateExcel(data: any, reportType: string): Buffer {
         })
       }
       
-      const trendSheet = XLSX.utils.aoa_to_sheet(trendData)
-      XLSX.utils.book_append_sheet(workbook, trendSheet, 'Monthly Trends')
+      addSheet('Monthly Trends', trendData)
       break
     }
   }
   
-  // Write to buffer
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
+  return writeXlsxFile(sheets).toBuffer()
 }
 
 // Helper function to escape CSV field values

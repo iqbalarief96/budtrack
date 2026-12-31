@@ -5,8 +5,9 @@ import { requireUserId } from '@/lib/route-auth';
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireUserId();
     if (auth.response) return auth.response;

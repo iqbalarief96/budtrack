@@ -7,8 +7,9 @@ import prisma from '@/lib/prisma'
 // This endpoint updates the isPaid status for a specific split
 export async function PATCH(
   request: Request,
-  { params }: { params: { groupId: string; walletId: string; transactionId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string; walletId: string; transactionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

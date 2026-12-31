@@ -1,7 +1,7 @@
 import './globals.css'
 import './themes.css'
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import '@fontsource-variable/inter/index.css'
 import { AuthProvider } from './providers/AuthProvider'
 import { WalletProvider } from './providers/WalletProvider'
 import { ThemeProvider } from './providers/ThemeProvider'
@@ -15,8 +15,6 @@ import ChatbotButton from './components/ChatbotButton'
 import { TransactionModalProvider } from './providers/TransactionModalProvider'
 // Validate environment variables on startup
 import '@/lib/env'
-
-const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'BudTrack - Financial Tracker',
@@ -33,7 +31,7 @@ export default async function RootLayout({
 
   return (
     <html lang="id">
-      <body className={inter.className}>
+      <body style={{ fontFamily: "'Inter Variable', sans-serif" }}>
         <AuthProvider session={session}>
           <QueryProvider>
             <ThemeProvider>

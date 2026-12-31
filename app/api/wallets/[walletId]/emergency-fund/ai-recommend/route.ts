@@ -11,8 +11,9 @@ import prisma from '@/lib/prisma'
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { walletId: string } }
+  { params: routeParams }: { params: Promise<{ walletId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

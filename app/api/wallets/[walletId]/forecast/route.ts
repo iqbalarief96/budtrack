@@ -12,8 +12,9 @@ import { calculateCashFlowForecast } from '@/lib/cashFlowForecast'
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { walletId: string } }
+  { params: routeParams }: { params: Promise<{ walletId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

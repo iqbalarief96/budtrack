@@ -447,7 +447,7 @@ export default function MoodboardPage() {
               <span className="font-medium">{filteredItems.length}</span> hasil ditemukan
               {activeTag && <span className="ml-1">dengan tag <span className="font-medium text-pink-600">{activeTag}</span></span>}
               {selectedCategory !== 'all' && <span className="ml-1">dalam kategori <span className="font-medium text-pink-600">{getCategoryLabel(selectedCategory)}</span></span>}
-              {searchTerm && <span className="ml-1">untuk pencarian <span className="font-medium text-pink-600">"{searchTerm}"</span></span>}
+              {searchTerm && <span className="ml-1">untuk pencarian <span className="font-medium text-pink-600">&quot;{searchTerm}&quot;</span></span>}
             </div>
             <button 
               onClick={() => {

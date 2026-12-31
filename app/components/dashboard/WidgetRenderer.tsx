@@ -470,7 +470,7 @@ export default function WidgetRenderer({ widget, selectedWalletId }: WidgetRende
     default:
       return (
         <div className="flex items-center justify-center h-full">
-          <p className="text-gray-500">Widget type '{widget.type}' not implemented yet</p>
+          <p className="text-gray-500">Widget type &apos;{widget.type}&apos; not implemented yet</p>
         </div>
       );
   }

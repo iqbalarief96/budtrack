@@ -225,7 +225,7 @@ export function VoiceTransactionRecorder({ onClose, onSuccess }: VoiceTransactio
         <p className="font-medium">Tips untuk hasil yang lebih baik:</p>
         <ul className="list-disc pl-5 mt-1 space-y-1">
           <li>Bicara lambat dan jelas</li>
-          <li>Sebutkan jumlah dengan jelas (misal: "seratus lima puluh ribu")</li>
+          <li>Sebutkan jumlah dengan jelas (misal: &quot;seratus lima puluh ribu&quot;)</li>
           <li>Sebutkan kategori dan dompet yang sudah ada di aplikasi</li>
           <li>Coba gunakan headset atau mikrofon eksternal</li>
           <li>Pastikan berada di tempat yang tidak terlalu berisik</li>
@@ -356,8 +356,8 @@ export function VoiceTransactionRecorder({ onClose, onSuccess }: VoiceTransactio
             <SpeakerWaveIcon className="h-4 w-4 text-amber-600 mt-0.5 mr-2 flex-shrink-0" />
             <div>
               <p className="font-medium text-amber-800">Contoh kata-kata yang bisa dideteksi:</p>
-              <p className="mt-1">"Belanja di supermarket hari ini 150 ribu dari dompet utama"</p>
-              <p>"Terima gaji bulan ini 5 juta masuk ke rekening BCA"</p>
+              <p className="mt-1">&quot;Belanja di supermarket hari ini 150 ribu dari dompet utama&quot;</p>
+              <p>&quot;Terima gaji bulan ini 5 juta masuk ke rekening BCA&quot;</p>
             </div>
           </div>
         </div>

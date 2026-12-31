@@ -5,10 +5,11 @@ import { adjustItemSchema } from '@/lib/household-inventory/validation'
 import { getHouseholdStockStatus } from '@/lib/household-inventory/status'
 
 interface RouteContext {
-  params: { id: string }
+  params: Promise<{ id: string }>
 }
 
-export async function POST(request: NextRequest, { params }: RouteContext) {
+export async function POST(request: NextRequest, { params: routeParams }: RouteContext) {
+  const params = await routeParams
   try {
     const auth = await requireUserId()
     if ('error' in auth) return auth.error

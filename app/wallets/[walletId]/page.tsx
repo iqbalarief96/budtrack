@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Plus, CreditCard, MoreHorizontal, Edit, Trash2 } from 'lucide-react'
 import WalletSavingsDetail from '@/app/components/wallet/WalletSavingsDetail'
@@ -53,7 +53,8 @@ interface Wallet {
   isDefault: boolean
 }
 
-export default function WalletDetailPage({ params }: { params: { walletId: string } }) {
+export default function WalletDetailPage() {
+  const params = useParams<{ walletId: string }>()
   const { data: session } = useSession()
   const router = useRouter()
 

@@ -68,8 +68,9 @@ async function assertWalletOwnership(walletId: unknown, userId: string) {
 
 export async function GET(
   _request: NextRequest,
-  { params }: { params: { subscriptionId: string } }
+  { params: routeParams }: { params: Promise<{ subscriptionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -106,8 +107,9 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { subscriptionId: string } }
+  { params: routeParams }: { params: Promise<{ subscriptionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -157,8 +159,9 @@ export async function PATCH(
 
 export async function DELETE(
   _request: NextRequest,
-  { params }: { params: { subscriptionId: string } }
+  { params: routeParams }: { params: Promise<{ subscriptionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {

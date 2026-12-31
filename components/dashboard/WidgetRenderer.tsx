@@ -5,7 +5,7 @@ import { DashboardWidget } from '@/app/components/dashboard/WidgetTypes';
 import { useWallet } from '@/app/providers/WalletProvider';
 import { FiDollarSign, FiArrowDownLeft, FiArrowUpRight, FiAlertCircle, FiZap } from 'react-icons/fi';
 import { useRouter } from 'next/navigation';
-import { useTransactionModal } from '@/app/providers/TransactionModalProvider';
+import { useOptionalTransactionModal } from '@/app/providers/TransactionModalProvider';
 
 // Import widget components
 import EmergencyFundCard from '@/components/dashboard/EmergencyFundCard';
@@ -28,18 +28,7 @@ export default function WidgetRenderer({ widget, selectedWalletId }: WidgetRende
   const { selectedWallet, setSelectedWalletAndPersist, wallets } = useWallet();
   const walletId = selectedWalletId || (selectedWallet?.id || '');
   const router = useRouter();
-  let transactionModal: ReturnType<typeof useTransactionModal> | null = null;
-
-  try {
-    transactionModal = useTransactionModal();
-  } catch (error) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn(
-        'TransactionModalProvider is not available. Falling back to navigation for quick actions.',
-        error
-      );
-    }
-  }
+  const transactionModal = useOptionalTransactionModal();
 
   const openTransactionModal = React.useCallback(
     (
@@ -328,7 +317,7 @@ export default function WidgetRenderer({ widget, selectedWalletId }: WidgetRende
     default:
       return (
         <div className="flex items-center justify-center h-full">
-          <p className="text-gray-500">Widget type '{widget.type}' not implemented yet</p>
+          <p className="text-gray-500">Widget type &apos;{widget.type}&apos; not implemented yet</p>
         </div>
       );
   }

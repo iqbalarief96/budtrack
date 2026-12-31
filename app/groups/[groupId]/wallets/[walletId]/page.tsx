@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -89,7 +89,8 @@ interface Wallet {
   transactions?: Transaction[]
 }
 
-export default function GroupWalletPage({ params }: { params: { groupId: string; walletId: string } }) {
+export default function GroupWalletPage() {
+  const params = useParams<{ groupId: string; walletId: string }>()
   const { data: session } = useSession()
   const router = useRouter()
   const { toast } = useToast()
@@ -570,7 +571,7 @@ export default function GroupWalletPage({ params }: { params: { groupId: string;
     return (
       <div className="p-6">
         <div className="text-center text-red-500">
-          Wallet not found or you don't have access
+          Wallet not found or you don&apos;t have access
         </div>
       </div>
     )

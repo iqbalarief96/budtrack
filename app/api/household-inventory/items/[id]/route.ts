@@ -5,7 +5,7 @@ import { householdItemUpdateSchema } from '@/lib/household-inventory/validation'
 import { getHouseholdStockStatus } from '@/lib/household-inventory/status'
 
 interface RouteContext {
-  params: { id: string }
+  params: Promise<{ id: string }>
 }
 
 function withStatus<T extends { quantity: number; minimumQuantity: number; expiredAt: Date | null }>(item: T) {
@@ -16,7 +16,8 @@ function withStatus<T extends { quantity: number; minimumQuantity: number; expir
   }
 }
 
-export async function GET(_request: NextRequest, { params }: RouteContext) {
+export async function GET(_request: NextRequest, { params: routeParams }: RouteContext) {
+  const params = await routeParams
   try {
     const auth = await requireUserId()
     if ('error' in auth) return auth.error
@@ -38,7 +39,8 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
   }
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteContext) {
+export async function PATCH(request: NextRequest, { params: routeParams }: RouteContext) {
+  const params = await routeParams
   try {
     const auth = await requireUserId()
     if ('error' in auth) return auth.error
@@ -96,7 +98,8 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: RouteContext) {
+export async function DELETE(_request: NextRequest, { params: routeParams }: RouteContext) {
+  const params = await routeParams
   try {
     const auth = await requireUserId()
     if ('error' in auth) return auth.error

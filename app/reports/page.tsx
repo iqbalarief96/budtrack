@@ -505,7 +505,7 @@ const ReportsPage = () => {
             <div className="bg-white rounded-lg shadow p-8 text-center">
               <FiFileText className="h-12 w-12 mx-auto text-gray-400 mb-4" />
               <h3 className="text-lg font-medium text-gray-700 mb-1">No Report Generated</h3>
-              <p className="text-gray-500">Select your report options and click 'Generate Report' to view your data.</p>
+              <p className="text-gray-500">Select your report options and click &apos;Generate Report&apos; to view your data.</p>
             </div>
           )}
         </>

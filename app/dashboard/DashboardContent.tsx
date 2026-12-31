@@ -12,6 +12,7 @@ import { Chart as ChartJS, Tooltip, Legend, CategoryScale, LinearScale, BarEleme
 import { Bar } from 'react-chartjs-2'
 import TransactionModal from '@/app/components/TransactionModal'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import DashboardWidgets from '@/app/components/dashboard/DashboardWidgets'
 import AttentionPanel, { type AttentionItem } from '@/app/components/dashboard/AttentionPanel'
 import { DashboardMetricsContext, type DashboardMetrics } from './DashboardMetricsContext'
@@ -1045,7 +1046,7 @@ const DashboardContent = ({ budgets = [] }: Props) => {
           <div>
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-xl font-semibold">Budget Bulanan</h2>
-              <a href="/budgets" className="text-blue-600 text-sm hover:underline">Kelola Budget</a>
+              <Link href="/budgets" className="text-blue-600 text-sm hover:underline">Kelola Budget</Link>
             </div>
 
             <div className="space-y-4">

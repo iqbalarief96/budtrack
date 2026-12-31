@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma'
 // PATCH - Update group
 export async function PATCH(
   request: Request,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     // Check authentication
     const session = await getServerSession(authOptions)
@@ -58,8 +59,9 @@ export async function PATCH(
 // DELETE - Delete group
 export async function DELETE(
   request: Request,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     // Check authentication
     const session = await getServerSession(authOptions)

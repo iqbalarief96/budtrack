@@ -12,8 +12,9 @@ const prismaFallback = new PrismaClient();
 // POST /api/wedding/[id]/sync-guests - Sinkronisasi jumlah tamu di wedding
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

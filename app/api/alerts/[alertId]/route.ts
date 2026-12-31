@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma';
 // DELETE /api/alerts/[alertId] - Delete an alert
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { alertId: string } }
+  { params: routeParams }: { params: Promise<{ alertId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     

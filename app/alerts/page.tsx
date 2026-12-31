@@ -235,7 +235,7 @@ export default function AlertsPage() {
                 </div>
                 <h3 className="text-lg font-medium text-gray-900">No Anomalies Detected</h3>
                 <p className="text-gray-500 mt-2 max-w-md mx-auto">
-                  We didn't find any unusual spending in your transactions. This is a positive sign that your spending patterns are consistent.
+                  We didn&apos;t find any unusual spending in your transactions. This is a positive sign that your spending patterns are consistent.
                 </p>
               </div>
             )}

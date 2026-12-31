@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma';
 // GET /api/transactions/[id]/items - Fetch all items for a transaction
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -50,8 +51,9 @@ export async function GET(
 // POST /api/transactions/[id]/items - Add new item to transaction
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {

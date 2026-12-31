@@ -6,8 +6,9 @@ import prisma from '@/lib/prisma'
 // GET /api/groups/[groupId]/wallets/[walletId]/transactions/[transactionId]
 export async function GET(
   request: Request,
-  { params }: { params: { groupId: string; walletId: string; transactionId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string; walletId: string; transactionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -84,8 +85,9 @@ export async function GET(
 // PUT /api/groups/[groupId]/wallets/[walletId]/transactions/[transactionId]
 export async function PUT(
   request: Request,
-  { params }: { params: { groupId: string; walletId: string; transactionId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string; walletId: string; transactionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -267,8 +269,9 @@ export async function PUT(
 // DELETE /api/groups/[groupId]/wallets/[walletId]/transactions/[transactionId]
 export async function DELETE(
   request: Request,
-  { params }: { params: { groupId: string; walletId: string; transactionId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string; walletId: string; transactionId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

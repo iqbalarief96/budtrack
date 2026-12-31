@@ -13,7 +13,8 @@ const VALID_INVESTMENT_TYPES = [
 ];
 
 // PUT /api/investments/[id]
-export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(request: NextRequest, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     const investmentId = params.id

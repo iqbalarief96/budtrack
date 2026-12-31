@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -60,7 +60,8 @@ interface TrackedCategory {
   name: string;
 }
 
-export default function GoalDetailPage({ params }: { params: { goalId: string } }) {
+export default function GoalDetailPage() {
+  const params = useParams<{ goalId: string }>()
   const router = useRouter();
   const { toast } = useToast();
 

@@ -113,7 +113,7 @@ export default function TestTransactionItemsPage() {
           {items.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               <p>No items added yet.</p>
-              <p className="text-sm mt-2">Click "Add Item" to add your first item!</p>
+              <p className="text-sm mt-2">Click &quot;Add Item&quot; to add your first item!</p>
             </div>
           ) : (
             <TransactionItemsList
@@ -128,7 +128,7 @@ export default function TestTransactionItemsPage() {
       <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
         <h3 className="font-semibold text-blue-900 mb-2">✅ Test Checklist:</h3>
         <ul className="text-sm text-blue-800 space-y-1">
-          <li>✓ Click "Add Item" to add a new item</li>
+          <li>✓ Click &quot;Add Item&quot; to add a new item</li>
           <li>✓ Fill in name, quantity, and unit price</li>
           <li>✓ Check if total price auto-calculates</li>
           <li>✓ Click pencil icon to edit an item</li>
@@ -143,7 +143,7 @@ export default function TestTransactionItemsPage() {
         <h3 className="font-semibold text-yellow-900 mb-2">📝 Note:</h3>
         <p className="text-sm text-yellow-800">
           The transaction amount should automatically update when you add, edit, or delete items.
-          Check the "Transaction Details" card above to see the amount change!
+          Check the &quot;Transaction Details&quot; card above to see the amount change!
         </p>
       </div>
     </div>

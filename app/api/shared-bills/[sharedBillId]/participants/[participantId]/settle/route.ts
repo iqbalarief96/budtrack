@@ -5,9 +5,10 @@ import { settleParticipant } from '@/lib/shared-bills/shared-bill-service'
 
 export const dynamic = 'force-dynamic'
 
-type Params = { params: { sharedBillId: string; participantId: string } }
+type Params = { params: Promise<{ sharedBillId: string; participantId: string }> }
 
-export async function PATCH(request: NextRequest, { params }: Params) {
+export async function PATCH(request: NextRequest, { params: routeParams }: Params) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {

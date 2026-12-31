@@ -184,9 +184,9 @@ export function BankStatementImport({ wallets, onImportComplete }: BankStatement
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm">
                 <p className="font-medium text-blue-900 mb-1">💡 Tips:</p>
                 <ul className="text-blue-800 space-y-1 text-xs">
-                  <li>• Download CSV from your bank's internet banking</li>
+                  <li>• Download CSV from your bank&apos;s internet banking</li>
                   <li>• Make sure the file includes date, description, and amount</li>
-                  <li>• Transactions will be categorized as "Uncategorized"</li>
+                  <li>• Transactions will be categorized as &quot;Uncategorized&quot;</li>
                   <li>• You can edit categories after import</li>
                 </ul>
               </div>

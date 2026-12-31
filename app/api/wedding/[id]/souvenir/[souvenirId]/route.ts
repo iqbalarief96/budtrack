@@ -9,8 +9,9 @@ const dbClient = prisma || prismaFallback;
 // GET specific souvenir item (Optional)
 export async function GET(
   request: Request,
-  { params }: { params: { id: string, souvenirId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, souvenirId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -27,8 +28,9 @@ export async function GET(
 // PUT (update) a specific souvenir by ID
 export async function PUT(
   request: Request,
-  { params }: { params: { id: string, souvenirId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, souvenirId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -108,8 +110,9 @@ export async function PUT(
 // DELETE a specific souvenir by ID
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string, souvenirId: string } }
+  { params: routeParams }: { params: Promise<{ id: string, souvenirId: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

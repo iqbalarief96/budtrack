@@ -363,7 +363,7 @@ export default function CategoryManagerSection({ categories, onRefresh }: Catego
             <div className="bg-yellow-50 p-4 rounded-lg">
               <h3 className="font-medium text-yellow-800 mb-2">Warning</h3>
               <p className="text-sm text-yellow-700">
-                This action cannot be undone. Make sure you've selected the correct categories before merging.
+                This action cannot be undone. Make sure you&apos;ve selected the correct categories before merging.
               </p>
             </div>
           </div>
@@ -491,12 +491,12 @@ export default function CategoryManagerSection({ categories, onRefresh }: Catego
             <div className="bg-purple-50 p-4 rounded-lg">
               <h3 className="font-medium text-purple-800 mb-2">Example</h3>
               <p className="text-sm text-purple-700 mb-2">
-                If you have a "Food" category but want to separate "Groceries" from "Restaurants":
+                If you have a &quot;Food&quot; category but want to separate &quot;Groceries&quot; from &quot;Restaurants&quot;:
               </p>
               <ul className="text-sm text-purple-700 list-disc list-inside">
-                <li>Select "Food" as the category to split</li>
-                <li>Create a new category named "Restaurants"</li>
-                <li>Use patterns like "restaurant, cafe, dining, lunch" to identify restaurant transactions</li>
+                <li>Select &quot;Food&quot; as the category to split</li>
+                <li>Create a new category named &quot;Restaurants&quot;</li>
+                <li>Use patterns like &quot;restaurant, cafe, dining, lunch&quot; to identify restaurant transactions</li>
                 <li>After splitting, restaurant-related transactions will be in the new category</li>
               </ul>
             </div>

@@ -5,9 +5,10 @@ import { deleteSharedBill, updateSharedBill, assertSharedBillScope } from '@/lib
 
 export const dynamic = 'force-dynamic'
 
-type Params = { params: { sharedBillId: string } }
+type Params = { params: Promise<{ sharedBillId: string }> }
 
-export async function GET(_request: NextRequest, { params }: Params) {
+export async function GET(_request: NextRequest, { params: routeParams }: Params) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -26,7 +27,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
   }
 }
 
-export async function PUT(request: NextRequest, { params }: Params) {
+export async function PUT(request: NextRequest, { params: routeParams }: Params) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -43,7 +45,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(_request: NextRequest, { params: routeParams }: Params) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {

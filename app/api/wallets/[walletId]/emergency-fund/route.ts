@@ -12,8 +12,9 @@ import {
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { walletId: string } }
+  { params: routeParams }: { params: Promise<{ walletId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 
@@ -41,8 +42,9 @@ export async function GET(
  */
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { walletId: string } }
+  { params: routeParams }: { params: Promise<{ walletId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
 

@@ -42,8 +42,9 @@ type WeddingGuest = {
 // GET /api/wedding/[id]/guests - Get all guests for a wedding
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -134,8 +135,9 @@ export async function GET(
 // POST /api/wedding/[id]/guests - Add a new guest
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -215,8 +217,9 @@ export async function POST(
 // DELETE /api/wedding/[id]/guests?guestId=xyz - Delete a guest
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;
@@ -278,8 +281,9 @@ export async function DELETE(
 // PUT /api/wedding/[id]/guests - Update a guest
 export async function PUT(
   request: Request,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const auth = await requireWeddingOwner(params.id);
     if (auth.response) return auth.response;

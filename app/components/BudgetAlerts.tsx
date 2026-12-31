@@ -181,7 +181,7 @@ export default function BudgetAlerts() {
           <div className="px-4 py-8 text-center text-sm text-muted-foreground">
             <Bell className="h-8 w-8 mx-auto mb-2 opacity-50" />
             <p>No budget alerts</p>
-            <p className="text-xs mt-1">You're doing great!</p>
+            <p className="text-xs mt-1">You&apos;re doing great!</p>
           </div>
         ) : (
           <div className="py-2">

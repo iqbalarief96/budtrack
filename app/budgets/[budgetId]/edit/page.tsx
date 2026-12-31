@@ -69,7 +69,8 @@ async function getBudgetData(budgetId: string) {
   };
 }
 
-export default async function EditBudgetPage({ params }: { params: { budgetId: string } }) {
+export default async function EditBudgetPage({ params: routeParams }: { params: Promise<{ budgetId: string }> }) {
+  const params = await routeParams
   const session = await getServerSession(authOptions);
   
   if (!session) {

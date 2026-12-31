@@ -243,7 +243,7 @@ const InvestmentCard = ({ investment, marketData = {}, usdToIdr = 15500, onInves
           <DialogHeader>
             <DialogTitle>Hapus investasi?</DialogTitle>
             <DialogDescription>
-              Tindakan ini tidak dapat dibatalkan. Apakah Anda yakin ingin menghapus investasi "{investment.name}"?
+              Tindakan ini tidak dapat dibatalkan. Apakah Anda yakin ingin menghapus investasi &quot;{investment.name}&quot;?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

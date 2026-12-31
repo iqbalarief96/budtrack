@@ -14,8 +14,9 @@ interface TrackedCategory {
 // GET /api/budgets/[id]/tracked-categories - Get tracked categories for a budget
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     
@@ -58,8 +59,9 @@ export async function GET(
 // POST /api/budgets/[id]/tracked-categories - Add a tracked category to a budget
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     
@@ -110,8 +112,9 @@ export async function POST(
 // DELETE /api/budgets/[id]/tracked-categories - Remove a tracked category from a budget
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParams }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     

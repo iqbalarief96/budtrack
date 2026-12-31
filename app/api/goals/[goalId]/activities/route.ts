@@ -17,8 +17,9 @@ const createActivitySchema = z.object({
 // GET /api/goals/[goalId]/activities
 export async function GET(
   req: Request,
-  { params }: { params: { goalId: string } }
+  { params: routeParams }: { params: Promise<{ goalId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {
@@ -62,8 +63,9 @@ export async function GET(
 // POST /api/goals/[goalId]/activities
 export async function POST(
   req: Request,
-  { params }: { params: { goalId: string } }
+  { params: routeParams }: { params: Promise<{ goalId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) {

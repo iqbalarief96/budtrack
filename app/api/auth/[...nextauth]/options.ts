@@ -1,4 +1,4 @@
-import { PrismaAdapter } from '@auth/prisma-adapter'
+import { PrismaAdapter } from '@next-auth/prisma-adapter'
 import { compare } from 'bcrypt'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import GoogleProvider from 'next-auth/providers/google'
@@ -139,7 +139,4 @@ export const authOptions: NextAuthOptions = {
   },
   debug: process.env.NODE_ENV === 'development',
   secret: process.env.NEXTAUTH_SECRET,
-  // Trust any host in development (allows localhost and IP addresses)
-  // In production, NextAuth will only trust the NEXTAUTH_URL for security
-  trustHost: process.env.NODE_ENV === 'development',
 } 

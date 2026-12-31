@@ -5,8 +5,9 @@ import { authOptions } from '@/lib/auth'
 // GET - Export group data as CSV
 export async function GET(
   request: Request,
-  { params }: { params: { groupId: string } }
+  { params: routeParams }: { params: Promise<{ groupId: string }> }
 ) {
+  const params = await routeParams
   try {
     // Check authentication
     const session = await getServerSession(authOptions)

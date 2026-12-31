@@ -486,7 +486,7 @@ export default function PersonalizedAdvicePage() {
           </div>
           <h3 className="text-lg font-medium mb-2">No advice available</h3>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-            We haven't generated any financial advice for this time period yet.
+            We haven&apos;t generated any financial advice for this time period yet.
           </p>
           {suggestedTimeframe && (
             <p className="text-xs text-gray-500 mb-6">
@@ -573,7 +573,7 @@ export default function PersonalizedAdvicePage() {
           </div>
           <h3 className="text-lg font-medium mb-2">No recommendations available</h3>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-            We haven't generated any product recommendations yet.
+            We haven&apos;t generated any product recommendations yet.
           </p>
           <Button onClick={refreshProductRecommendations} disabled={productsRefreshing}>
             <RefreshCw className={`h-4 w-4 mr-2 ${productsRefreshing ? 'animate-spin' : ''}`} />
@@ -619,7 +619,7 @@ export default function PersonalizedAdvicePage() {
                     
                     <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div className="bg-gray-50 p-3 rounded-lg">
-                        <h4 className="text-sm font-medium text-gray-700 mb-1">Why It's Suitable</h4>
+                        <h4 className="text-sm font-medium text-gray-700 mb-1">Why It&apos;s Suitable</h4>
                         <p className="text-sm text-gray-600">{product.suitability}</p>
                       </div>
                       <div className="bg-green-50 p-3 rounded-lg">

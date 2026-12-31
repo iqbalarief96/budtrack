@@ -16,7 +16,8 @@ function withSummary<T extends { creditLimit: number; currentBalance: number; st
   return { ...card, summary: summarizeCreditCard(card) }
 }
 
-export async function GET(request: NextRequest, { params }: { params: { cardId: string } }) {
+export async function GET(request: NextRequest, { params: routeParams }: { params: Promise<{ cardId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -45,7 +46,8 @@ export async function GET(request: NextRequest, { params }: { params: { cardId: 
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { cardId: string } }) {
+export async function POST(request: NextRequest, { params: routeParams }: { params: Promise<{ cardId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

@@ -6,7 +6,8 @@ import { summarizeCreditCard } from '@/lib/credit-cards'
 
 export const dynamic = 'force-dynamic'
 
-export async function POST(request: NextRequest, { params }: { params: { cardId: string } }) {
+export async function POST(request: NextRequest, { params: routeParams }: { params: Promise<{ cardId: string }> }) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

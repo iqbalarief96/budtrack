@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as fc from 'fast-check';
 import { SnapshotService } from '../snapshot-service';
 import type { NetWorthSnapshot, CategoryBreakdown } from '@/app/types/net-worth';
@@ -176,6 +176,20 @@ describe('Property 5: Time Filter Accuracy', () => {
 });
 
 describe('getDateRange', () => {
+  it.each([
+    ['3M', new Date(2026, 11, 31), new Date(2026, 8, 30)],
+    ['6M', new Date(2024, 7, 31), new Date(2024, 1, 29)],
+    ['1Y', new Date(2024, 1, 29), new Date(2023, 1, 28)],
+  ] as const)('clamps %s at the end of the target month', (period, today, expected) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(today);
+      expect(service.getDateRange({ period }).startDate).toEqual(expected);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should return correct date range for 3M period', () => {
     const result = service.getDateRange({ period: '3M' });
     

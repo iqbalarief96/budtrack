@@ -650,7 +650,7 @@ export default function RecurringPage() {
         <div className="space-y-6">
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 flex items-center gap-3">
             <FiClock className="text-yellow-500" size={20} />
-            <span>No history available yet. Try running the "Sync Transactions" function first.</span>
+            <span>No history available yet. Try running the &quot;Sync Transactions&quot; function first.</span>
           </div>
           
           <div className="mt-4">
@@ -1208,7 +1208,7 @@ export default function RecurringPage() {
                 <div className="bg-gray-50 border rounded-lg p-8 text-center text-gray-500">
                   <FiClock className="mx-auto mb-4" size={40} />
                   <p className="text-lg font-medium mb-2">No upcoming payments</p>
-                  <p>You don't have any payments due in the next 7 days.</p>
+                  <p>You don&apos;t have any payments due in the next 7 days.</p>
                 </div>
               )}
             </div>

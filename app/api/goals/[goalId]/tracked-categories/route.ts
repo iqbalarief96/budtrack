@@ -5,8 +5,9 @@ import prisma from '@/lib/prisma';
 
 export async function GET(
   request: Request,
-  { params }: { params: { goalId: string } }
+  { params: routeParams }: { params: Promise<{ goalId: string }> }
 ) {
+  const params = await routeParams
   try {
     const session = await getServerSession(authOptions);
 
