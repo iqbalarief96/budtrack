@@ -1,3 +1,5 @@
+import { ownsLinks, personalScope } from '@/lib/transaction-scope'
+import { TransactionSchema } from '@/lib/validators'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -21,7 +23,7 @@ export async function GET(
     const transaction = await prisma.transaction.findFirst({
       where: {
         id: transactionId,
-        userId: session.user.id
+        ...personalScope(session.user.id)
       },
       include: {
         wallet: true,
@@ -63,13 +65,19 @@ export async function PUT(
     }
 
     const transactionId = params.id
-    const body = await req.json()
+    const parsed = TransactionSchema.partial().extend({
+      categoryId: TransactionSchema.shape.categoryId.nullable(),
+      goalId: TransactionSchema.shape.goalId.nullable(),
+    }).safeParse(await req.json().catch(() => null))
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid fields' }, { status: 400 })
+    const body = parsed.data
+    if (!await ownsLinks(session.user.id, body)) return NextResponse.json({ error: 'Relation not found' }, { status: 404 })
 
     // Verify transaction belongs to user
     const existingTransaction = await prisma.transaction.findFirst({
       where: {
         id: transactionId,
-        userId: session.user.id
+        ...personalScope(session.user.id)
       }
     })
 
@@ -82,7 +90,7 @@ export async function PUT(
 
     // Update transaction
     const updatedTransaction = await prisma.transaction.update({
-      where: { id: transactionId },
+      where: { id: transactionId, ...personalScope(session.user.id) },
       data: {
         description: body.description,
         amount: body.amount,
@@ -127,7 +135,7 @@ export async function DELETE(
     const transaction = await prisma.transaction.findFirst({
       where: {
         id: transactionId,
-        userId: session.user.id
+        ...personalScope(session.user.id)
       }
     })
 
@@ -140,7 +148,7 @@ export async function DELETE(
 
     // Delete transaction (items will be cascade deleted)
     await prisma.transaction.delete({
-      where: { id: transactionId }
+      where: { id: transactionId, ...personalScope(session.user.id) }
     })
 
     return NextResponse.json({ message: 'Transaction deleted successfully' })

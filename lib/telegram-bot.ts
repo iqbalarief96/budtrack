@@ -215,9 +215,11 @@ export async function handleTelegramUpdate(
     return { text: `Akun Telegram ini belum terdaftar.\nID lo: \`${telegramId}\`\nKirim ID ini ke admin BudTrack.`, replyTo: msg.message_id }
   }
 
+  if (actor.role !== 'OWNER' && actor.role !== 'MEMBER') return { text: null }
+  const scope = { userId: actor.user.id, log: { chatId, telegramId, actorId: actor.id } }
   const args = commandArgs(raw)
   if (cmd === '/sisa') return { text: await buildSummary(actor.user.id), replyTo: msg.message_id }
-  if (cmd === '/batal') return { text: await revertLastCapture(chatId, telegramId), replyTo: msg.message_id }
+  if (cmd === '/batal') return { text: await revertLastCapture(scope), replyTo: msg.message_id }
   if (cmd === '/terakhir') return { text: await buildLatest(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
   if (cmd === '/hari') return { text: await buildPeriodSummary(actor.user.id, actor.defaultWalletName, 'day', args), replyTo: msg.message_id }
   if (cmd === '/minggu') return { text: await buildPeriodSummary(actor.user.id, actor.defaultWalletName, 'week', args), replyTo: msg.message_id }
@@ -225,7 +227,7 @@ export async function handleTelegramUpdate(
   if (cmd === '/kategori') return { text: await buildCategoryReport(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
   if (cmd === '/cari') return { text: await buildSearch(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
   if (cmd === '/budget') return { text: await buildBudget(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
-  if (cmd === '/edit') return { text: await editCapture(telegramId, msg.reply_to_message?.text, args), replyTo: msg.message_id }
+  if (cmd === '/edit') return { text: await editCapture(scope, msg.reply_to_message?.text, args), replyTo: msg.message_id }
 
   if (firstToken.startsWith('/')) {
     return { text: `Perintah tidak dikenal: \`${md(cmd)}\`. Ketik /help@${opts.identity?.username ?? 'budtrack_auto_bot'}.`, replyTo: msg.message_id }
@@ -393,18 +395,20 @@ function parseEditArgs(input: string): { category?: string; wallet?: string } | 
   return result.category || result.wallet ? result : null
 }
 
-async function editCapture(telegramId: string, repliedText: string | undefined, input: string): Promise<string> {
+type CaptureScope = { userId: string; log: { chatId: string; telegramId: string; actorId: string } }
+
+async function editCapture(scope: CaptureScope, repliedText: string | undefined, input: string): Promise<string> {
   const suffix = repliedText?.match(/#([a-z0-9]{6})/i)?.[1]
   if (!suffix) return 'Reply balasan `✅ Tercatat (#xxxxxx)`, lalu ketik `/edit kategori Makan`, `/edit wallet du`, atau keduanya.'
   const changes = parseEditArgs(input)
   if (!changes) return 'Format: `/edit kategori Makan`, `/edit wallet du`, atau `/edit kategori Makan wallet du`.'
 
   const log = await prisma.telegramCaptureLog.findFirst({
-    where: { telegramId, status: 'COMMITTED', id: { endsWith: suffix } },
+    where: { ...scope.log, status: 'COMMITTED', id: { endsWith: suffix } },
     orderBy: { createdAt: 'desc' },
   })
   if (!log?.transactionId) return `Capture #${suffix} tidak ditemukan atau bukan milik akun ini.`
-  const tx = await prisma.transaction.findUnique({ where: { id: log.transactionId }, include: { category: true, wallet: true } })
+  const tx = await prisma.transaction.findUnique({ where: { id: log.transactionId, userId: scope.userId, wallet: { userId: scope.userId } }, include: { category: true, wallet: true } })
   if (!tx) return `Transaksi capture #${suffix} sudah tidak ada.`
 
   let targetWallet: { id: string; name: string } = { id: tx.wallet.id, name: tx.wallet.name }
@@ -427,14 +431,19 @@ async function editCapture(telegramId: string, repliedText: string | undefined, 
   }
 
   await prisma.$transaction(async db => {
+    await db.telegramActor.findUniqueOrThrow({ where: {
+      id: scope.log.actorId, telegramId: scope.log.telegramId, userId: scope.userId, role: { in: ['OWNER', 'MEMBER'] },
+    } })
+    await db.telegramCaptureLog.findUniqueOrThrow({ where: { id: log.id, ...scope.log, status: 'COMMITTED', transactionId: tx.id } })
+    if (targetCategory) await db.category.findUniqueOrThrow({ where: { id: targetCategory.id, userId: scope.userId } })
     if (targetWallet.id !== tx.walletId) {
       const restoreOld = tx.type === 'EXPENSE' ? tx.amount : -tx.amount
       const applyNew = -restoreOld
-      await db.wallet.update({ where: { id: tx.walletId }, data: { balance: { increment: restoreOld } } })
-      await db.wallet.update({ where: { id: targetWallet.id }, data: { balance: { increment: applyNew } } })
+      await db.wallet.update({ where: { id: tx.walletId, userId: scope.userId }, data: { balance: { increment: restoreOld } } })
+      await db.wallet.update({ where: { id: targetWallet.id, userId: scope.userId }, data: { balance: { increment: applyNew } } })
     }
     await db.transaction.update({
-      where: { id: tx.id },
+      where: { id: tx.id, userId: scope.userId },
       data: { walletId: targetWallet.id, categoryId: targetCategory?.id ?? null },
     })
   })
@@ -469,35 +478,35 @@ async function buildSummary(userId: string): Promise<string> {
 }
 
 /** Revert the last committed capture in this chat, including automation children. */
-async function revertLastCapture(chatId: string, telegramId: string): Promise<string> {
-  const last = await prisma.telegramCaptureLog.findFirst({ where: { chatId, telegramId, status: 'COMMITTED' }, orderBy: { createdAt: 'desc' } })
+async function revertLastCapture(scope: CaptureScope): Promise<string> {
+  const last = await prisma.telegramCaptureLog.findFirst({ where: { ...scope.log, status: 'COMMITTED' }, orderBy: { createdAt: 'desc' } })
   if (!last) return 'Tidak ada transaksi chat yang bisa dibatalkan.'
   if (!last.transactionId) {
-    await prisma.telegramCaptureLog.update({ where: { id: last.id }, data: { status: 'REVERTED', revertedAt: new Date() } })
+    await prisma.telegramCaptureLog.update({ where: { id: last.id, ...scope.log, status: 'COMMITTED' }, data: { status: 'REVERTED', revertedAt: new Date() } })
     return `Log #${last.id.slice(-6)} ditandai batal (transaksi tidak ada).`
   }
-  const tx = await prisma.transaction.findUnique({ where: { id: last.transactionId } })
-  if (!tx) {
-    await prisma.telegramCaptureLog.update({ where: { id: last.id }, data: { status: 'REVERTED', revertedAt: new Date() } })
-    return `Transaksi sudah tidak ada. Log #${last.id.slice(-6)} ditutup.`
-  }
+  const tx = await prisma.transaction.findUnique({ where: { id: last.transactionId, userId: scope.userId, wallet: { userId: scope.userId } } })
+  if (!tx) return 'Tidak ada transaksi chat yang bisa dibatalkan.'
 
   await prisma.$transaction(async db => {
-    const children = await db.transaction.findMany({ where: { migrationSourceTransactionId: tx.id } })
+    await db.telegramActor.findUniqueOrThrow({ where: {
+      id: scope.log.actorId, telegramId: scope.log.telegramId, userId: scope.userId, role: { in: ['OWNER', 'MEMBER'] },
+    } })
+    const children = await db.transaction.findMany({ where: { migrationSourceTransactionId: tx.id, userId: scope.userId } })
     for (const child of children) {
       const childDelta = child.type === 'EXPENSE' ? child.amount : -child.amount
-      await db.wallet.update({ where: { id: child.walletId }, data: { balance: { increment: childDelta } } })
-      await db.transaction.delete({ where: { id: child.id } })
+      await db.wallet.update({ where: { id: child.walletId, userId: scope.userId }, data: { balance: { increment: childDelta } } })
+      await db.transaction.delete({ where: { id: child.id, userId: scope.userId } })
     }
     const delta = tx.type === 'EXPENSE' ? tx.amount : -tx.amount
-    await db.wallet.update({ where: { id: tx.walletId }, data: { balance: { increment: delta } } })
+    await db.wallet.update({ where: { id: tx.walletId, userId: scope.userId }, data: { balance: { increment: delta } } })
     const activities = await db.goalActivity.findMany({ where: { transactionId: tx.id } })
     for (const a of activities) {
-      await db.goal.update({ where: { id: a.goalId }, data: { current: { decrement: a.amount } } })
+      await db.goal.update({ where: { id: a.goalId, userId: scope.userId }, data: { current: { decrement: a.amount } } })
       await db.goalActivity.delete({ where: { id: a.id } })
     }
-    await db.transaction.delete({ where: { id: tx.id } })
-    await db.telegramCaptureLog.update({ where: { id: last.id }, data: { status: 'REVERTED', revertedAt: new Date() } })
+    await db.transaction.delete({ where: { id: tx.id, userId: scope.userId } })
+    await db.telegramCaptureLog.update({ where: { id: last.id, ...scope.log, status: 'COMMITTED' }, data: { status: 'REVERTED', revertedAt: new Date() } })
   })
   return `🗑️ Dibatalkan: *${md(tx.description ?? 'transaksi')}* ${rupiah(tx.amount)} (log #${last.id.slice(-6)}).`
 }

@@ -39,7 +39,7 @@ export async function PATCH(
     const body = await request.json()
     const { splitId, isPaid } = body
 
-    if (!splitId) {
+    if (!splitId || typeof splitId !== 'string' || typeof isPaid !== 'boolean') {
       return NextResponse.json(
         { error: 'Missing splitId parameter' },
         { status: 400 }
@@ -49,7 +49,8 @@ export async function PATCH(
     // First get the split to get full details
     const split = await prisma.expenseSplit.findUnique({
       where: {
-        id: splitId,
+        id: splitId, userId: session.user.id, groupTransactionId: params.transactionId,
+        transaction: { groupWalletId: params.walletId, groupWallet: { groupId: params.groupId } },
       },
       include: {
         transaction: {
@@ -69,21 +70,10 @@ export async function PATCH(
     }
 
     // Only allow updating own splits, or if user is admin/owner
-    if (
-      split.userId !== session.user.id &&
-      membership.role !== 'ADMIN' &&
-      membership.role !== 'OWNER'
-    ) {
-      return NextResponse.json(
-        { error: 'You do not have permission to update this split' },
-        { status: 403 }
-      )
-    }
-
-    // Update the split
     const updatedSplit = await prisma.expenseSplit.update({
       where: {
-        id: splitId,
+        id: splitId, userId: session.user.id, groupTransactionId: params.transactionId,
+        transaction: { groupWalletId: params.walletId, groupWallet: { groupId: params.groupId } },
       },
       data: {
         isPaid,
@@ -126,7 +116,7 @@ export async function PATCH(
               type: 'EXPENSE',
               userId: split.userId,
               walletId: userWallet.id,
-              categoryId: split.transaction.categoryId,
+              categoryId: split.transaction.category?.userId === session.user.id ? split.transaction.categoryId : null,
             }
           })
           

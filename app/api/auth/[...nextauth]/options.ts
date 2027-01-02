@@ -3,29 +3,22 @@ import { compare } from 'bcrypt'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import GoogleProvider from 'next-auth/providers/google'
 import { NextAuthOptions } from 'next-auth'
+import type { AdapterAccount, AdapterUser } from 'next-auth/adapters'
 import prisma from '@/lib/prisma'
 
-const DEFAULT_CATEGORIES = [
-  { name: 'Makanan', type: 'EXPENSE', color: '#F44336' },
-  { name: 'Transportasi', type: 'EXPENSE', color: '#FF9800' },
-  { name: 'Hiburan', type: 'EXPENSE', color: '#9C27B0' },
-  { name: 'Belanja', type: 'EXPENSE', color: '#4CAF50' },
-  { name: 'Tagihan', type: 'EXPENSE', color: '#2196F3' },
-  { name: 'Kebutuhan', type: 'EXPENSE', color: '#607D8B' },
-  { name: 'Gaji', type: 'INCOME', color: '#4CAF50' },
-  { name: 'Bonus', type: 'INCOME', color: '#8BC34A' },
-  { name: 'Hadiah', type: 'INCOME', color: '#CDDC39' },
-  { name: 'Pendapatan Lain', type: 'INCOME', color: '#009688' },
-]
+import { initialData } from '@/lib/account-defaults'
+import { decodeSession, issue, lifetime, revoke, verifiedGoogle } from '@/lib/account-guard'
+import { z } from 'zod'
+
+const credentialsSchema = z.object({ email: z.string().trim().email().max(254).toLowerCase(), password: z.string().min(1).max(1024) })
 
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma),
+  jwt: { decode: decodeSession },
   providers: [
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID ?? '',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
-      // Google selalu verifikasi email; izinkan link ke akun email/password yang sudah ada
-      allowDangerousEmailAccountLinking: true,
+      allowDangerousEmailAccountLinking: false,
     }),
     CredentialsProvider({
       name: 'credentials',
@@ -34,28 +27,10 @@ export const authOptions: NextAuthOptions = {
         password: { label: 'Password', type: 'password' }
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          return null
-        }
-
-        const user = await prisma.user.findUnique({
-          where: {
-            email: credentials.email
-          }
-        })
-
-        if (!user || !user.password) {
-          return null
-        }
-
-        const isPasswordValid = await compare(
-          credentials.password,
-          user.password
-        )
-
-        if (!isPasswordValid) {
-          return null
-        }
+        const parsed = credentialsSchema.safeParse(credentials)
+        if (!parsed.success) return null
+        const user = await prisma.user.findUnique({ where: { email: parsed.data.email } })
+        if (!user?.password || !await compare(parsed.data.password, user.password)) return null
 
         return {
           id: user.id,
@@ -68,6 +43,7 @@ export const authOptions: NextAuthOptions = {
   ],
   session: {
     strategy: 'jwt',
+    maxAge: lifetime,
   },
   cookies: {
     sessionToken: {
@@ -99,44 +75,92 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    async jwt({ token, user, account }) {
-      if (user) {
-        return {
-          ...token,
-          id: user.id,
-        }
-      }
-      return token
+    async signIn({ account, profile }) {
+      return account?.provider === 'credentials' || (account?.provider === 'google' &&
+        verifiedGoogle(profile, account.providerAccountId))
     },
     async session({ session, token }) {
       return {
         ...session,
+        expires: new Date(Number(token.deadline)).toISOString(),
         user: {
           ...session.user,
-          id: token.id,
+          id: token.sub!,
         }
       }
     }
   },
   events: {
-    // next-auth v4 memanggil createUser juga saat LINK akun Google ke user email yang sudah ada,
-    // jadi bikin idempotent: cuma isi kalau belum punya wallet/kategori.
-    async createUser({ user }) {
-      if ((await prisma.wallet.count({ where: { userId: user.id } })) === 0) {
-        await prisma.wallet.create({
-          data: { name: 'Dompet Utama', balance: 0, isDefault: true, userId: user.id },
-        })
-      }
-      if ((await prisma.category.count({ where: { userId: user.id } })) === 0) {
-        await prisma.category.createMany({
-          data: DEFAULT_CATEGORIES.map((c) => ({ ...c, userId: user.id })),
-        })
-      }
+    async signOut({ token }) {
+      if (token?.sub && typeof token.sid === 'string') await revoke(token.sub, token.sid)
     },
   },
   pages: {
     signIn: '/auth/signin',
   },
-  debug: process.env.NODE_ENV === 'development',
+  debug: false,
   secret: process.env.NEXTAUTH_SECRET,
-} 
+}
+
+// Per-request state: a profile validated for one OAuth callback cannot authorize another.
+export function requestOptions(agent = ''): NextAuthOptions {
+  let google: { sub: string; email: string } | undefined
+  let current: Awaited<ReturnType<typeof decodeSession>> = null
+  return {
+    ...authOptions,
+    jwt: { async decode(params) {
+      current = await decodeSession(params)
+      return current
+    } },
+    callbacks: {
+      ...authOptions.callbacks,
+      async jwt({ token, user }) {
+        if (!user) return token
+        const next = await issue(token, user.id, agent)
+        if (current?.sub === user.id && typeof current.sid === 'string') await revoke(user.id, current.sid)
+        return next
+      },
+      async signIn(args) {
+        if (!await authOptions.callbacks!.signIn!(args)) return false
+        if (args.account?.provider === 'google' && args.profile?.email) {
+          google = { sub: args.account.providerAccountId, email: args.profile.email.toLowerCase() }
+        }
+        return true
+      },
+    },
+    adapter: {
+      ...PrismaAdapter(prisma),
+      async createUser({ name, image, email }: Omit<AdapterUser, 'id'>) {
+        if (!google || google.email !== email) throw new Error('Invalid identity')
+        return prisma.user.create({ data: {
+          name, image, email, emailVerified: new Date(), ...initialData(),
+          accounts: { create: { type: 'oauth', provider: 'google', providerAccountId: google.sub } },
+        } })
+      },
+      async linkAccount({ userId, provider, providerAccountId, type }: AdapterAccount) {
+        const proof = google
+        if (!proof || provider !== 'google' || providerAccountId !== proof.sub) throw new Error('Invalid identity')
+        const sid = current?.sid
+        const subject = current?.sub
+        await prisma.$transaction(async db => {
+          const existing = await db.account.findUnique({ where: {
+            provider_providerAccountId: { provider, providerAccountId },
+          } })
+          if (existing?.userId === userId) return // atomic first sign-up
+          if (existing || subject !== userId || typeof sid !== 'string') throw new Error('Confirmation required')
+          const now = new Date()
+          const active = await db.session.findFirst({ where: {
+            id: sid, userId, expires: { gt: now }, user: { email: proof.email },
+          } })
+          if (!active) throw new Error('Confirmation required')
+          if (await db.account.count({ where: { userId, provider } })) throw new Error('Already linked')
+          const permission = await db.session.deleteMany({ where: {
+            id: `google:${sid}`, userId, expires: { gt: now },
+          } })
+          if (permission.count !== 1) throw new Error('Confirmation required')
+          await db.account.create({ data: { userId, provider, providerAccountId, type } })
+        })
+      },
+    },
+  }
+}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import prisma from '@/lib/prisma'
+import { limit, retry, tooLarge } from '@/lib/account-guard'
 import writeXlsxFile from 'write-excel-file/node'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -12,11 +13,18 @@ export async function POST(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
     
-    if (!session || !session.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { walletId, startDate, endDate, reportType, format, data, includeAnalysis = false } = await request.json()
+    const delay = limit('personal-export', session.user.id, 10)
+    if (delay) return retry(delay)
+    if (await tooLarge(request, 4 * 1024 * 1024)) return new Response(null, { status: 413 })
+    const { walletId, startDate, endDate, reportType, format, data, includeAnalysis = false } = await request.json().catch(() => null) ?? {}
+    if (typeof walletId !== 'string' || typeof includeAnalysis !== 'boolean' ||
+        !['summary', 'transactions', 'categories', 'trends', 'all'].includes(reportType)) {
+      return NextResponse.json({ error: 'Invalid report' }, { status: 400 })
+    }
     
     if (!walletId || !data || !format) {
       return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 })
@@ -76,17 +84,17 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid format' }, { status: 400 })
     }
     
-    // Return the file as a download with explicit charset
+    const owned = await prisma.wallet.findFirst({ where: { id: walletId, userId: session.user.id }, select: { id: true } })
+    if (!owned) return NextResponse.json({ error: 'Wallet not found' }, { status: 404 })
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': contentType,
         'Content-Disposition': `attachment; filename="${filename}"`,
-        'Cache-Control': 'no-cache'
+        'Cache-Control': 'private, no-store'
       }
     })
     
-  } catch (error) {
-    console.error('Error exporting report:', error)
+  } catch {
     return NextResponse.json({ error: 'Failed to export report' }, { status: 500 })
   }
 }

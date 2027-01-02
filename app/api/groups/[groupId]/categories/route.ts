@@ -47,31 +47,7 @@ export async function GET(
       },
     })
 
-    // Get the default categories as fallback if user has no custom categories
-    const defaultCategories = await prisma.category.findMany({
-      where: {
-        isDefault: true,
-      },
-      orderBy: {
-        name: 'asc',
-      },
-    })
-
-    // Combine and deduplicate
-    const allCategories = [...userCategories]
-    
-    // Only add default categories that don't conflict with user categories
-    for (const defaultCat of defaultCategories) {
-      if (!userCategories.some(userCat => 
-        userCat.name.toLowerCase() === defaultCat.name.toLowerCase() && 
-        userCat.type === defaultCat.type
-      )) {
-        allCategories.push(defaultCat)
-      }
-    }
-
-    // Sort by type and name
-    const sortedCategories = allCategories.sort((a, b) => {
+    const sortedCategories = userCategories.sort((a, b) => {
       if (a.type !== b.type) {
         return a.type === 'EXPENSE' ? -1 : 1
       }

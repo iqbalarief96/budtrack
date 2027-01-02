@@ -1,3 +1,4 @@
+import { groupLinks } from '@/lib/group-links'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -38,6 +39,7 @@ export async function GET(
     const transactions = await prisma.groupTransaction.findMany({
       where: {
         groupWalletId: params.walletId,
+        groupWallet: { groupId: params.groupId },
       },
       include: {
         category: true,
@@ -125,6 +127,10 @@ export async function POST(
 
     const body = await request.json()
     const { amount, type, description, date, categoryId, splits } = body
+
+    if (!await groupLinks(params.groupId, session.user.id, categoryId, splits)) {
+      return NextResponse.json({ error: 'Invalid category or split' }, { status: 400 })
+    }
 
     // Create transaction in DB
     const transaction = await prisma.groupTransaction.create({

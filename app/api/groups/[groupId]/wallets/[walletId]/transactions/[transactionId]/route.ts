@@ -1,3 +1,4 @@
+import { groupLinks } from '@/lib/group-links'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -39,6 +40,7 @@ export async function GET(
       where: {
         id: params.transactionId,
         groupWalletId: params.walletId,
+        groupWallet: { groupId: params.groupId },
       },
       include: {
         category: true,
@@ -118,6 +120,7 @@ export async function PUT(
       where: {
         id: params.transactionId,
         groupWalletId: params.walletId,
+        groupWallet: { groupId: params.groupId },
       },
       include: {
         splits: true
@@ -147,10 +150,17 @@ export async function PUT(
     const body = await request.json()
     const { amount, type, description, date, categoryId, splits } = body
 
+    if (!await groupLinks(params.groupId, session.user.id, categoryId, splits)) {
+      return NextResponse.json({ error: 'Invalid category or split' }, { status: 400 })
+    }
+
     // 1. First, update transaction
+    if (splits && existingTransaction.splits.some(s => s.isPaid && s.userId !== session.user.id)) {
+      return NextResponse.json({ error: 'Paid splits cannot be overwritten' }, { status: 409 })
+    }
     let updatedTransaction = await prisma.groupTransaction.update({
       where: {
-        id: params.transactionId,
+        id: params.transactionId, groupWalletId: params.walletId, groupWallet: { groupId: params.groupId },
       },
       data: {
         amount: parseFloat(amount),
@@ -287,14 +297,15 @@ export async function DELETE(
       where: {
         userId: session.user.id,
         groupId: params.groupId,
-        role: { in: ['OWNER', 'ADMIN'] }
       },
     })
+    if (!membership) return new NextResponse(null, { status: 403 })
 
     const transaction = await prisma.groupTransaction.findUnique({
       where: {
         id: params.transactionId,
         groupWalletId: params.walletId,
+        groupWallet: { groupId: params.groupId },
       },
     })
 
@@ -307,8 +318,8 @@ export async function DELETE(
 
     // Only allow creator, admin or owner to delete
     if (
-      transaction.createdById !== session.user.id && 
-      !membership
+      transaction.createdById !== session.user.id &&
+      !['OWNER', 'ADMIN'].includes(membership.role)
     ) {
       return NextResponse.json(
         { error: 'You do not have permission to delete this transaction' },
@@ -339,7 +350,7 @@ export async function DELETE(
     // Now delete the transaction (cascades to splits)
     await prisma.groupTransaction.delete({
       where: {
-        id: params.transactionId,
+        id: params.transactionId, groupWalletId: params.walletId, groupWallet: { groupId: params.groupId },
       },
     })
 

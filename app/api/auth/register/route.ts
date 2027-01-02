@@ -1,90 +1,32 @@
 import { hash } from 'bcrypt'
-import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
+import { initialData } from '@/lib/account-defaults'
+import { limit, retry, sameOrigin, tooLarge } from '@/lib/account-guard'
+
+const registration = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().email().max(254).toLowerCase(),
+  password: z.string().min(12).max(72).refine(value => Buffer.byteLength(value) <= 72),
+}).strict()
 
 export async function POST(req: Request) {
+  if (!sameOrigin(req)) return Response.json({ message: 'Forbidden' }, { status: 403 })
+  if (await tooLarge(req, 4096)) return Response.json({ message: 'Payload too large' }, { status: 413 })
+  const wait = limit('registration', 'global', 10)
+  if (wait) return retry(wait)
+  const input = registration.safeParse(await req.json().catch(() => null))
+  if (!input.success) return Response.json({
+    message: 'Periksa nama dan email. Password minimal 12 karakter dan maksimal 72 byte.',
+  }, { status: 400 })
+  const { name, email, password } = input.data
   try {
-    const body = await req.json()
-    const { name, email, password } = body
-
-    if (!name || !email || !password) {
-      return NextResponse.json(
-        { message: 'Semua bidang harus diisi' },
-        { status: 400 }
-      )
-    }
-
-    // Check if user already exists
-    const existingUser = await prisma.user.findUnique({
-      where: {
-        email
-      }
-    })
-
-    if (existingUser) {
-      return NextResponse.json(
-        { message: 'Email sudah terdaftar' },
-        { status: 400 }
-      )
-    }
-
-    // Hash the password
-    const hashedPassword = await hash(password, 10)
-    
-    // Create the user
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword
-      }
-    })
-
-    // Create default wallet
-    await prisma.wallet.create({
-      data: {
-        name: 'Dompet Utama',
-        balance: 0,
-        isDefault: true,
-        userId: user.id
-      }
-    })
-
-    // Create default categories
-    const defaultCategories = [
-      { name: 'Makanan', type: 'EXPENSE', color: '#F44336' },
-      { name: 'Transportasi', type: 'EXPENSE', color: '#FF9800' },
-      { name: 'Hiburan', type: 'EXPENSE', color: '#9C27B0' },
-      { name: 'Belanja', type: 'EXPENSE', color: '#4CAF50' },
-      { name: 'Tagihan', type: 'EXPENSE', color: '#2196F3' },
-      { name: 'Kebutuhan', type: 'EXPENSE', color: '#607D8B' },
-      { name: 'Gaji', type: 'INCOME', color: '#4CAF50' },
-      { name: 'Bonus', type: 'INCOME', color: '#8BC34A' },
-      { name: 'Hadiah', type: 'INCOME', color: '#CDDC39' },
-      { name: 'Pendapatan Lain', type: 'INCOME', color: '#009688' },
-    ]
-
-    for (const category of defaultCategories) {
-      await prisma.category.create({
-        data: {
-          name: category.name,
-          type: category.type,
-          color: category.color,
-          userId: user.id
-        }
-      })
-    }
-
-    return NextResponse.json(
-      { message: 'Pengguna berhasil didaftarkan' },
-      { status: 201 }
-    )
-
+    await prisma.user.create({ data: { name, email, password: await hash(password, 12), ...initialData() } })
   } catch (error) {
-    console.error('Registration error:', error)
-    return NextResponse.json(
-      { message: 'Terjadi kesalahan saat pendaftaran' },
-      { status: 500 }
-    )
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) {
+      return Response.json({ message: 'Pendaftaran gagal' }, { status: 500 })
+    }
   }
-} 
+  return Response.json({ message: 'Silakan masuk dengan akun Anda.' }, { status: 201 })
+}

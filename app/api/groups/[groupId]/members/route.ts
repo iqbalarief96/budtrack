@@ -110,7 +110,11 @@ export async function PUT(
     }
 
     // Get request body
-    const { memberId, role } = await request.json()
+    const body = await request.json().catch(() => null)
+    if (typeof body?.memberId !== 'string' || Object.keys(body).some(k => !['memberId', 'role'].includes(k))) {
+      return NextResponse.json({ error: 'Invalid fields' }, { status: 400 })
+    }
+    const { memberId, role } = body
 
     if (!memberId || !role) {
       return NextResponse.json(
@@ -158,7 +162,7 @@ export async function PUT(
     }
 
     // If user is admin, they can't change other admins
-    if (requesterMembership.role === 'ADMIN' && targetMembership.role === 'ADMIN') {
+    if (requesterMembership.role === 'ADMIN' && (targetMembership.role === 'ADMIN' || role === 'ADMIN')) {
       return NextResponse.json(
         { error: 'Admins cannot change the role of other admins' },
         { status: 403 }
@@ -168,7 +172,10 @@ export async function PUT(
     // Update the member's role
     const updatedMembership = await prisma.userGroup.update({
       where: {
-        id: targetMembership.id,
+        id: targetMembership.id, groupId: params.groupId, role: targetMembership.role,
+        group: { members: { some: {
+          id: requesterMembership.id, userId: session.user.id, role: requesterMembership.role,
+        } } },
       },
       data: {
         role,
@@ -280,7 +287,10 @@ export async function DELETE(
     // Delete the membership
     await prisma.userGroup.delete({
       where: {
-        id: targetMembership.id,
+        id: targetMembership.id, groupId: params.groupId, role: targetMembership.role,
+        group: { members: { some: {
+          id: requesterMembership.id, userId: session.user.id, role: requesterMembership.role,
+        } } },
       },
     })
 

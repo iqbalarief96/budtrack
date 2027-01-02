@@ -1,3 +1,4 @@
+import { ownsLinks, personalScope } from '@/lib/transaction-scope'
 import { NextResponse, NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -57,7 +58,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions)
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
@@ -115,7 +116,9 @@ export async function POST(request: Request) {
       })
     }
 
-    console.log('Found category:', category)
+    if ((categoryId && !category) || !await ownsLinks(session.user.id, { goalId })) {
+      return new NextResponse('Relation not found', { status: 404 })
+    }
 
 
     // Prepare transaction data for main wallet (EXPENSE - money leaving)
@@ -165,7 +168,7 @@ export async function POST(request: Request) {
 
     // Update wallet balance - semua transaksi EXPENSE (termasuk savings) mengurangi saldo
     await prisma.wallet.update({
-      where: { id: walletId },
+      where: { id: walletId, userId: session.user.id },
       data: {
         balance: {
           [shouldIncrement ? 'increment' : 'decrement']: numericAmount,
@@ -175,7 +178,7 @@ export async function POST(request: Request) {
 
     // Get updated wallet to verify balance change
     const updatedWallet = await prisma.wallet.findUnique({
-      where: { id: walletId }
+      where: { id: walletId, userId: session.user.id }
     });
 
     console.log('Wallet balance after transaction:', {
@@ -398,7 +401,7 @@ export async function GET(request: NextRequest) {
     // Check if user is authenticated
     const session = await getServerSession(authOptions);
 
-    if (!session?.user?.email) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -413,7 +416,7 @@ export async function GET(request: NextRequest) {
 
     // Get user ID from the session
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { id: session.user.id },
     });
 
     if (!user) {
@@ -492,6 +495,7 @@ export async function GET(request: NextRequest) {
 
     // Build where clause
     const where: any = {
+      ...personalScope(user.id),
       wallet: {
         userId: user.id,
         ...(walletId && { id: walletId }),
@@ -575,7 +579,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: Request) {
   const session = await getServerSession(authOptions)
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
@@ -583,7 +587,7 @@ export async function PUT(request: Request) {
     const body = await request.json()
     const { id, ...updateData } = body
 
-    if (!id) {
+    if (typeof id !== 'string' || !id) {
       return new NextResponse('Transaction ID is required', { status: 400 })
     }
 
@@ -599,11 +603,14 @@ export async function PUT(request: Request) {
       goalId
     } = validated
 
+    if (!await ownsLinks(session.user.id, validated)) {
+      return new NextResponse('Relation not found', { status: 404 })
+    }
     const amountNum = amount !== undefined ? (typeof amount === 'string' ? parseFloat(amount) : amount) : undefined;
 
     // Get the old transaction
     const existingTransaction = await prisma.transaction.findUnique({
-      where: { id },
+      where: { id, ...personalScope(session.user.id) },
       include: {
         category: true,
         wallet: true,
@@ -616,7 +623,7 @@ export async function PUT(request: Request) {
 
     // Revert the old wallet balance
     await prisma.wallet.update({
-      where: { id: existingTransaction.walletId },
+      where: { id: existingTransaction.walletId, userId: session.user.id },
       data: {
         balance: {
           [existingTransaction.type === 'INCOME' ? 'decrement' : 'increment']: existingTransaction.amount,
@@ -682,13 +689,7 @@ export async function PUT(request: Request) {
     if (description !== undefined) transactionData.description = description;
     if (walletId) transactionData.walletId = walletId;
 
-    // Handle categoryId properly for Prisma
-    if (categoryId) {
-      transactionData.categoryId = categoryId;
-    } else {
-      // Use Prisma's disconnect syntax for setting to null
-      transactionData.category = { disconnect: true };
-    }
+    if (categoryId !== undefined) transactionData.categoryId = categoryId || null;
 
     // Only add goalId if it exists
     if (goalId) {
@@ -700,7 +701,7 @@ export async function PUT(request: Request) {
 
     // Update transaction
     const updatedTransaction = await prisma.transaction.update({
-      where: { id },
+      where: { id, ...personalScope(session.user.id) },
       data: transactionData,
       include: {
         category: true,
@@ -813,7 +814,7 @@ export async function PUT(request: Request) {
 export async function DELETE(request: Request) {
   const session = await getServerSession(authOptions)
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -838,14 +839,14 @@ export async function DELETE(request: Request) {
       const transactions = await prisma.transaction.findMany({
         where: {
           id: { in: ids },
-          userId: session.user.id,
+          ...personalScope(session.user.id),
         },
         include: {
           wallet: true,
         },
       })
 
-      if (transactions.length === 0) {
+      if (transactions.length !== new Set(ids).size) {
         return NextResponse.json({ error: 'Transactions not found' }, { status: 404 })
       }
 
@@ -854,7 +855,7 @@ export async function DELETE(request: Request) {
         for (const t of transactions) {
           // Adjust wallet balance reversal
           await tx.wallet.update({
-            where: { id: t.walletId },
+            where: { id: t.walletId, userId: session.user.id },
             data: {
               balance: {
                 [t.type === 'INCOME' ? 'decrement' : 'increment']: t.amount,
@@ -902,7 +903,7 @@ export async function DELETE(request: Request) {
           }
 
           // Finally delete the transaction
-          await tx.transaction.delete({ where: { id: t.id } })
+          await tx.transaction.delete({ where: { id: t.id, userId: session.user.id } })
         }
       })
 
@@ -916,13 +917,13 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: true, deleted: transactions.length })
     }
 
-    if (!id) {
+    if (typeof id !== 'string' || !id) {
       return NextResponse.json({ error: 'Transaction ID is required' }, { status: 400 })
     }
 
     // Get the transaction
     const transaction = await prisma.transaction.findUnique({
-      where: { id },
+      where: { id, ...personalScope(session.user.id) },
       include: {
         category: true,
         wallet: true,
@@ -950,7 +951,7 @@ export async function DELETE(request: Request) {
       // Match by: amount, date (same day), and description contains original description
       const pairedTransaction = await prisma.transaction.findFirst({
         where: {
-          userId: session.user.id,
+          ...personalScope(session.user.id),
           type: 'INCOME',
           amount: transaction.amount,
           date: {
@@ -972,7 +973,7 @@ export async function DELETE(request: Request) {
 
         // Delete the paired transaction and update its wallet balance
         await prisma.wallet.update({
-          where: { id: pairedTransaction.walletId },
+          where: { id: pairedTransaction.walletId, userId: session.user.id },
           data: {
             balance: {
               decrement: pairedTransaction.amount // INCOME, so decrement to reverse
@@ -981,7 +982,7 @@ export async function DELETE(request: Request) {
         })
 
         await prisma.transaction.delete({
-          where: { id: pairedTransaction.id }
+          where: { id: pairedTransaction.id, userId: session.user.id }
         })
 
         console.log(`[Cascade Delete] Deleted paired transaction and updated wallet balance`)
@@ -1031,7 +1032,7 @@ export async function DELETE(request: Request) {
 
         // Update goal current amount
         const goal = await prisma.goal.findUnique({
-          where: { id: transaction.goalId }
+          where: { id: transaction.goalId, userId: session.user.id }
         });
 
         if (goal) {
@@ -1049,7 +1050,7 @@ export async function DELETE(request: Request) {
             });
 
             await prisma.goal.update({
-              where: { id: transaction.goalId },
+              where: { id: transaction.goalId, userId: session.user.id },
               data: {
                 current: goal.current - totalActivityAmount
               }
@@ -1068,7 +1069,7 @@ export async function DELETE(request: Request) {
             });
 
             await prisma.goal.update({
-              where: { id: transaction.goalId },
+              where: { id: transaction.goalId, userId: session.user.id },
               data: {
                 current: goal.current + amountAdjustment
               }
@@ -1084,7 +1085,7 @@ export async function DELETE(request: Request) {
     // For INCOME: when deleted, we DECREASE wallet balance
     // For EXPENSE: when deleted, we INCREASE wallet balance
     await prisma.wallet.update({
-      where: { id: transaction.walletId },
+      where: { id: transaction.walletId, userId: session.user.id },
       data: {
         balance: {
           [transaction.type === 'INCOME' ? 'decrement' : 'increment']: transaction.amount,
@@ -1094,7 +1095,7 @@ export async function DELETE(request: Request) {
 
     // Verify wallet balance was updated correctly
     const updatedWallet = await prisma.wallet.findUnique({
-      where: { id: transaction.walletId },
+      where: { id: transaction.walletId, userId: session.user.id },
     });
 
     console.log('Updated wallet balance:', {
@@ -1162,7 +1163,7 @@ export async function DELETE(request: Request) {
 
         // Delete transaction
         await prisma.transaction.delete({
-          where: { id },
+          where: { id, ...personalScope(session.user.id) },
         })
 
         // Revalidate all paths that depend on transaction data
@@ -1187,7 +1188,7 @@ export async function DELETE(request: Request) {
 
     // Delete transaction
     await prisma.transaction.delete({
-      where: { id },
+      where: { id, ...personalScope(session.user.id) },
     })
 
     // Revalidate all paths that depend on transaction data

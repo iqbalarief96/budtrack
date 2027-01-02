@@ -6,6 +6,7 @@ import {
   FiMail, FiLock, FiTrash2, FiDownload, FiUpload, FiGlobe, FiDollarSign, FiSun, FiMonitor
 } from 'react-icons/fi'
 import { useSession } from 'next-auth/react'
+import SessionPanel from './SessionPanel'
 import { useTheme } from '../providers/ThemeProvider'
 import MigrateSavingsButton from '@/components/MigrateSavingsButton'
 import SavingsRulesPanel from '@/components/savings/SavingsRulesPanel'
@@ -74,6 +75,9 @@ const SettingsPage = () => {
   const { data: session } = useSession()
   const { theme, setTheme, colorTheme, setColorTheme, effectiveTheme } = useTheme()
   const [activeTab, setActiveTab] = useState<TabType>('profile')
+  useEffect(() => {
+    if (window.location.hash === '#security') setActiveTab('security')
+  }, [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -317,7 +321,7 @@ const SettingsPage = () => {
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-6">
+    <div className="max-w-5xl mx-auto p-3 sm:p-6">
       {/* Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Settings</h1>
@@ -347,7 +351,7 @@ const SettingsPage = () => {
         </div>
 
         {/* Tab Content */}
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {/* Profile Tab */}
           {activeTab === 'profile' && (
             <div className="space-y-6">
@@ -863,6 +867,8 @@ const SettingsPage = () => {
               <div>
                 <h2 className="text-xl font-semibold mb-4">Security & Privacy</h2>
                 <div className="space-y-4">
+                  <SessionPanel email={session.user.email ?? ''} />
+
                   {/* Change Password */}
                   <div className="bg-gray-50 p-4 rounded-lg">
                     <div className="flex items-center justify-between">

@@ -138,7 +138,7 @@ export async function PUT(request: Request) {
     const body = await request.json()
     const { id, ...updateFields } = body
 
-    if (!id) {
+    if (typeof id !== 'string' || !id) {
       return badRequestResponse('Wallet ID is required')
     }
 
@@ -147,16 +147,13 @@ export async function PUT(request: Request) {
 
     // Check if wallet exists and belongs to user
     const wallet = await prisma.wallet.findUnique({
-      where: { id }
+      where: { id, userId: session.user.id }
     })
 
     if (!wallet) {
       return notFoundResponse('Wallet')
     }
 
-    if (wallet.userId !== session.user.id) {
-      return unauthorizedResponse()
-    }
 
     // Check if wallet with same name exists
     if (name) {
@@ -189,7 +186,7 @@ export async function PUT(request: Request) {
 
     // Update the wallet
     const updatedWallet = await prisma.wallet.update({
-      where: { id },
+      where: { id, userId: session.user.id },
       data: {
         name,
         color,
@@ -222,26 +219,23 @@ export async function DELETE(request: Request) {
     const id = searchParams.get('id')
     const force = searchParams.get('force') === 'true'
 
-    if (!id) {
+    if (typeof id !== 'string' || !id) {
       return badRequestResponse('Wallet ID is required')
     }
 
     // Check if wallet exists and belongs to user
     const wallet = await prisma.wallet.findUnique({
-      where: { id }
+      where: { id, userId: session.user.id }
     })
 
     if (!wallet) {
       return notFoundResponse('Wallet')
     }
 
-    if (wallet.userId !== session.user.id) {
-      return unauthorizedResponse()
-    }
 
     // Check if wallet has transactions
     const transactionCount = await prisma.transaction.count({
-      where: { walletId: id }
+      where: { walletId: id, userId: session.user.id }
     })
 
     if (transactionCount > 0 && !force) {
@@ -257,13 +251,13 @@ export async function DELETE(request: Request) {
     // If force=true, delete all transactions first
     if (force && transactionCount > 0) {
       await prisma.transaction.deleteMany({
-        where: { walletId: id }
+        where: { walletId: id, userId: session.user.id }
       })
       console.log(`Force deleted ${transactionCount} transactions from wallet ${id}`)
     }
 
     await prisma.wallet.delete({
-      where: { id }
+      where: { id, userId: session.user.id }
     })
 
     return successResponse(

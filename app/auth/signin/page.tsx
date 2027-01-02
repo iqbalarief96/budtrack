@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import GoogleButton from '../GoogleButton'
@@ -10,6 +10,13 @@ const SignInPage = () => {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get('error')
+    if (code === 'OAuthAccountNotLinked' || code === 'OAuthCreateAccount') {
+      setError('Masuk dengan password akun lama, lalu tautkan Google di Settings → Security.')
+    } else if (code) setError('Gagal masuk. Periksa metode login dan coba lagi.')
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -24,7 +31,7 @@ const SignInPage = () => {
         callbackUrl: '/dashboard',
       })
 
-      if (result?.error) {
+      if (!result?.ok || result.error) {
         setError('Email atau password salah')
         setIsLoading(false)
         return
