@@ -64,18 +64,22 @@ export async function POST(req: NextRequest) {
     // wallet name (e.g. "Dompet Utama" vs "Selly").
     const walletName = pickStr('wallet', 'walletName').slice(0, 100) || undefined
 
-    // Gmail message ID is required: it is the only stable idempotency key.
-    // Retries of the same mail must replay, never book twice. Older
-    // forwarders without this field get a clear 400 (script must be updated).
-    const messageId = normalizeOperationId(pickStr('messageId', 'message_id', 'id'))
-    if (!messageId) {
-      return NextResponse.json({ error: 'messageId wajib dikirim forwarder untuk dedupe' }, { status: 400 })
-    }
-
     const email = {
       sender: pickStr('sender', 'from', 'from_email', 'fromEmail').slice(0, 200),
       subject: pickStr('subject', 'title').slice(0, 300),
       body: pickStr('body', 'text', 'plain', 'content').slice(0, 8000),
+    }
+
+    // Gmail message ID is the stable idempotency key. Forwarders deployed
+    // before this change omit it; keep them working (dedupe off) so bank
+    // ingestion never breaks during the rollout. Update the Apps Script with
+    // `messageId: id` to turn replay protection on.
+    const rawMessageId = pickStr('messageId', 'message_id', 'id')
+    const messageId = rawMessageId ? normalizeOperationId(rawMessageId) : null
+    if (!messageId) {
+      console.warn('[bank-email] forwarder tanpa messageId: dedupe nonaktif sampai script di-update')
+      const result = await ingestBankEmail(userId, email, walletName)
+      return NextResponse.json({ ...result, replayed: false }, { status: 200 })
     }
 
     const operation = await runCaptureOperation({
