@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { createAutoSavingsTransfer } from '@/lib/savings/auto-route'
 import { autoTrackTransactionToGoals } from '@/app/api/transactions/auto-track-goals'
@@ -541,6 +542,7 @@ export async function createSignedLedgerCapture(
   userId: string,
   rawText: string,
   hint?: Pick<CaptureHint, 'defaultWalletName' | 'walletName' | 'date'>,
+  opts?: CaptureCommitOptions,
 ): Promise<QuickCaptureResult | null> {
   const entries = parseSignedLedger(rawText)
   if (!entries) {
@@ -581,35 +583,46 @@ export async function createSignedLedgerCapture(
   ))
   const ai = await classifyWithUserProvider(userId, unresolved, user.categories)
 
-  const items: QuickCaptureResult['data'][] = []
-  const lines: string[] = []
+  // Validate and resolve every line BEFORE any write. One bad line leaves zero rows.
+  const prepared: PreparedCapture[] = []
   for (const [index, entry] of directed.entries()) {
     const categoryName = ai.get(index) || preliminary[index]
     if (!categoryName) {
       throw new Error(`Tidak ada kategori ${entry.type} untuk "${entry.description}".`)
     }
-    try {
-      const created = await createQuickCaptureTransaction(userId, entry.description, {
-        amount: entry.amount,
-        description: entry.description,
-        categoryName,
-        forceType: entry.type,
-        walletName: hint?.walletName,
-        defaultWalletName: hint?.defaultWalletName,
-        date: entry.date,
-      })
-      items.push(created.data)
-      lines.push(created.message.replace(/^✅ Tercatat/, '•').replace(': ', ' '))
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'gagal simpan'
-      throw new Error(
-        items.length
-          ? `${items.length} baris sudah tercatat, baris "${entry.description}" gagal: ${reason}`
-          : reason,
-      )
-    }
+    prepared.push(await prepareQuickCaptureTransaction(userId, entry.description, {
+      amount: entry.amount,
+      description: entry.description,
+      categoryName,
+      forceType: entry.type,
+      walletName: hint?.walletName,
+      defaultWalletName: hint?.defaultWalletName,
+      date: entry.date,
+    }))
   }
 
+  return commitCaptureBatch(prepared, opts)
+}
+
+async function commitCaptureBatch(
+  prepared: PreparedCapture[],
+  opts?: CaptureCommitOptions,
+): Promise<QuickCaptureResult> {
+  // All parents, their savings children, wallet balances, and chat logs land in
+  // one transaction. A failure anywhere rolls the whole batch back.
+  const committed = await prisma.$transaction(async (tx) => {
+    const rows: CommittedCapture[] = []
+    for (const item of prepared) rows.push(await commitPreparedCapture(tx, item))
+    if (opts?.onCommitted) await opts.onCommitted(tx, rows.map((row) => row.result.data))
+    return rows
+  }, { maxWait: 5000, timeout: 15000 })
+
+  for (const row of committed) await runPostCommitHooks(row)
+
+  const items = committed.map((row) => row.result.data)
+  const lines = committed.map((row) =>
+    row.result.message.replace(/^✅ Tercatat/, '•').replace(': ', ' '),
+  )
   return {
     message: [`✅ ${items.length} transaksi tercatat`, ...lines].join('\n'),
     data: items[0],
@@ -789,11 +802,82 @@ export interface CaptureHint {
   forceType?: 'INCOME' | 'EXPENSE'
 }
 
-export async function createQuickCaptureTransaction(
+export type CaptureCommitOptions = {
+  /** Runs inside the same DB transaction as the created transactions. */
+  onCommitted?: (tx: Prisma.TransactionClient, items: QuickCaptureResult['data'][]) => Promise<void>
+}
+
+type PreparedCapture = {
+  userId: string
+  description: string
+  amount: number
+  date: Date
+  isCustomDate: boolean
+  transactionType: 'INCOME' | 'EXPENSE'
+  walletId: string
+  walletName: string
+  walletType: string
+  categoryId: string | null
+  categoryName: string
+  categoryType: string
+  rawCategory: string
+}
+
+type CommittedCapture = {
+  result: QuickCaptureResult
+  transactionId: string
+  prepared: PreparedCapture
+}
+
+function formatCaptureResult(input: {
+  id: string
+  amount: number
+  type: 'INCOME' | 'EXPENSE'
+  description: string
+  walletName: string
+  categoryName: string
+  date: Date
+  isCustomDate: boolean
+}): QuickCaptureResult {
+  const formattedAmount = new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(input.amount)
+
+  const signSymbol = input.type === 'INCOME' ? '+' : '-'
+  const dateBadge = input.isCustomDate
+    ? ` (${new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        ...(input.date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+      }).format(input.date)})`
+    : ''
+
+  return {
+    message: `✅ Tercatat${dateBadge}: ${signSymbol}${formattedAmount} [${input.walletName}] (${input.categoryName}) - ${input.description}`,
+    data: {
+      id: input.id,
+      amount: input.amount,
+      type: input.type,
+      description: input.description,
+      wallet: input.walletName,
+      category: input.categoryName,
+      date: input.date.toISOString(),
+    },
+  }
+}
+
+/**
+ * Parse + resolve one capture without writing anything (except read-only AI
+ * classification). Category creation is deferred to commit so a failed batch
+ * leaves no side effects.
+ */
+async function prepareQuickCaptureTransaction(
   userId: string,
   rawText: string,
-  hint?: CaptureHint
-): Promise<QuickCaptureResult> {
+  hint?: CaptureHint,
+): Promise<PreparedCapture> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { wallets: true, categories: true },
@@ -893,104 +977,134 @@ export async function createQuickCaptureTransaction(
     hint?.forceType ??
     (matchedCategory?.type === 'INCOME' || isIncomeIntent ? 'INCOME' : 'EXPENSE')
 
-  if (!matchedCategory) {
-    matchedCategory = await prisma.category.create({
-      data: { name: rawCategory, type: transactionType, userId: user.id },
+  const newCategoryName = rawCategory.trim() || 'Lain-lain'
+
+  return {
+    userId: user.id,
+    description,
+    amount,
+    date,
+    isCustomDate,
+    transactionType,
+    walletId: matchedWallet.id,
+    walletName: matchedWallet.name,
+    walletType: matchedWallet.type,
+    categoryId: matchedCategory?.id ?? null,
+    categoryName: matchedCategory?.name ?? newCategoryName,
+    categoryType: matchedCategory?.type ?? transactionType,
+    rawCategory: newCategoryName,
+  }
+}
+
+async function commitPreparedCapture(
+  tx: Prisma.TransactionClient,
+  prepared: PreparedCapture,
+): Promise<CommittedCapture> {
+  let { categoryId, categoryName } = prepared
+  if (!categoryId) {
+    const existing = await tx.category.findFirst({
+      where: { userId: prepared.userId, name: prepared.categoryName },
+      select: { id: true, name: true },
     })
+    const category = existing ?? await tx.category.create({
+      data: { name: prepared.categoryName, type: prepared.categoryType, userId: prepared.userId },
+      select: { id: true, name: true },
+    })
+    categoryId = category.id
+    categoryName = category.name
   }
 
-  const shouldIncrement = transactionType === 'INCOME'
-
-  const transaction = await prisma.$transaction(async (tx) => {
-    const createdTx = await tx.transaction.create({
-      data: {
-        amount,
-        type: transactionType,
-        date: date,
-        description,
-        userId: user.id,
-        walletId: matchedWallet!.id,
-        categoryId: matchedCategory!.id,
-      },
-      include: { category: true, wallet: true },
-    })
-
-    await tx.wallet.update({
-      where: { id: matchedWallet!.id },
-      data: {
-        balance: { [shouldIncrement ? 'increment' : 'decrement']: amount },
-      },
-    })
-
-    return createdTx
+  const p: PreparedCapture = { ...prepared, categoryId, categoryName }
+  const shouldIncrement = p.transactionType === 'INCOME'
+  const createdTx = await tx.transaction.create({
+    data: {
+      amount: p.amount,
+      type: p.transactionType,
+      date: p.date,
+      description: p.description,
+      userId: p.userId,
+      walletId: p.walletId,
+      categoryId,
+    },
+    include: { category: true, wallet: true },
   })
 
-  // Post-transaction hooks are best-effort: a failure here must not void an
-  // already-committed transaction.
-  try {
-    if (transactionType === 'EXPENSE') {
-      await createAutoSavingsTransfer({
-        userId: user.id,
-        sourceTransactionId: transaction.id,
-        sourceWalletId: matchedWallet.id,
-        categoryId: matchedCategory.id,
-        amount,
-        date: date,
-        description,
-        categoryName: matchedCategory.name,
-      })
-    }
+  await tx.wallet.update({
+    where: { id: p.walletId },
+    data: {
+      balance: { [shouldIncrement ? 'increment' : 'decrement']: p.amount },
+    },
+  })
 
+  // Savings transfer is part of the same transaction as its parent: no
+  // orphan top-up and no parent without its paired child if the batch fails.
+  if (p.transactionType === 'EXPENSE') {
+    await createAutoSavingsTransfer({
+      userId: p.userId,
+      sourceTransactionId: createdTx.id,
+      sourceWalletId: p.walletId,
+      categoryId,
+      amount: p.amount,
+      date: p.date,
+      description: p.description,
+      categoryName: p.categoryName,
+    }, tx)
+  }
+
+  return {
+    result: formatCaptureResult({
+      id: createdTx.id,
+      amount: p.amount,
+      type: p.transactionType,
+      description: p.description,
+      walletName: createdTx.wallet?.name ?? p.walletName,
+      categoryName: createdTx.category?.name ?? p.categoryName,
+      date: p.date,
+      isCustomDate: p.isCustomDate,
+    }),
+    transactionId: createdTx.id,
+    prepared: p,
+  }
+}
+
+async function runPostCommitHooks(row: CommittedCapture): Promise<void> {
+  const p = row.prepared
+  try {
     await autoTrackTransactionToGoals(
-      transaction.id,
-      matchedCategory.id,
-      user.id,
-      amount,
-      transactionType,
-      description,
-      date
+      row.transactionId,
+      p.categoryId,
+      p.userId,
+      p.amount,
+      p.transactionType,
+      p.description,
+      p.date,
     )
 
-    if (transactionType === 'EXPENSE') {
-      const savingsType = detectSavingsType(
-        description ?? '',
-        matchedCategory.name,
-        matchedWallet.name
-      )
+    if (p.transactionType === 'EXPENSE') {
+      const savingsType = detectSavingsType(p.description, p.categoryName, p.walletName)
       if (savingsType) {
-        await autoLinkSavingsToGoal(transaction.id, user.id, savingsType)
+        await autoLinkSavingsToGoal(row.transactionId, p.userId, savingsType)
       }
     }
   } catch (hookErr) {
     console.warn('Post-transaction hook warning:', hookErr)
   }
+}
 
-  const formattedAmount = new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(amount)
+export async function createQuickCaptureTransaction(
+  userId: string,
+  rawText: string,
+  hint?: CaptureHint,
+  opts?: CaptureCommitOptions,
+): Promise<QuickCaptureResult> {
+  const prepared = await prepareQuickCaptureTransaction(userId, rawText, hint)
 
-  const signSymbol = transactionType === 'INCOME' ? '+' : '-'
+  const committed = await prisma.$transaction(async (tx) => {
+    const row = await commitPreparedCapture(tx, prepared)
+    if (opts?.onCommitted) await opts.onCommitted(tx, [row.result.data])
+    return row
+  }, { maxWait: 5000, timeout: 15000 })
 
-  const dateBadge = isCustomDate
-    ? ` (${new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
-      }).format(date)})`
-    : ''
-
-  return {
-    message: `✅ Tercatat${dateBadge}: ${signSymbol}${formattedAmount} [${matchedWallet.name}] (${matchedCategory.name}) - ${description}`,
-    data: {
-      id: transaction.id,
-      amount,
-      type: transactionType,
-      description,
-      wallet: matchedWallet.name,
-      category: matchedCategory.name,
-      date: date.toISOString(),
-    },
-  }
+  await runPostCommitHooks(committed)
+  return committed.result
 }

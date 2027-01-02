@@ -62,51 +62,68 @@ export async function autoLinkSavingsToGoal(
       return { linked: false }
     }
 
-    // Get transaction details
+    // Get transaction details. If another hook already linked it, do not
+    // count the same transaction against a second savings goal.
     const transaction = await prisma.transaction.findUnique({
       where: { id: transactionId },
       select: {
         amount: true,
         description: true,
         date: true,
+        goalId: true,
       },
     })
 
     if (!transaction) {
       throw new Error('Transaction not found')
     }
+    if (transaction.goalId) {
+      return { linked: false }
+    }
 
-    // Create goal activity linked to transaction
-    await prisma.goalActivity.create({
-      data: {
-        goalId: goal.id,
-        userId,
-        amount: transaction.amount,
-        date: transaction.date,
-        description: transaction.description || `Savings contribution`,
-        transactionId,
-      },
-    })
+    const linked = await prisma.$transaction(async (tx) => {
+      const bumped = await tx.goal.updateMany({
+        where: { id: goal.id, status: 'ONGOING' },
+        data: { current: { increment: transaction.amount } },
+      })
+      if (bumped.count === 0) return false
 
-    // Update goal current amount
-    await prisma.goal.update({
-      where: { id: goal.id },
-      data: {
-        current: {
-          increment: transaction.amount,
+      // Create goal activity linked to transaction
+      await tx.goalActivity.create({
+        data: {
+          goalId: goal.id,
+          userId,
+          amount: transaction.amount,
+          date: transaction.date,
+          description: transaction.description || `Savings contribution`,
+          transactionId,
         },
-        // Auto-complete goal if target reached
-        status: goal.current + transaction.amount >= goal.target ? 'COMPLETED' : 'ONGOING',
-        updatedAt: new Date(),
-      },
+      })
+
+      const updatedGoal = await tx.goal.findUnique({
+        where: { id: goal.id },
+        select: { current: true, target: true },
+      })
+      if (!updatedGoal) throw new Error('Goal not found')
+
+      // Status is computed from the post-increment value, never a stale read.
+      await tx.goal.update({
+        where: { id: goal.id },
+        data: {
+          status: updatedGoal.current >= updatedGoal.target ? 'COMPLETED' : 'ONGOING',
+          updatedAt: new Date(),
+        },
+      })
+
+      // Update transaction with goalId
+      await tx.transaction.update({
+        where: { id: transactionId },
+        data: { goalId: goal.id },
+      })
+      return true
     })
 
-    // Update transaction with goalId
-    await prisma.transaction.update({
-      where: { id: transactionId },
-      data: { goalId: goal.id },
-    })
-
+    if (!linked) return { linked: false }
     return {
       linked: true,
       goalId: goal.id,
@@ -170,34 +187,43 @@ export async function linkTransactionToGoal(
       await unlinkTransactionFromGoal(transactionId, userId)
     }
 
-    // Create goal activity
-    await prisma.goalActivity.create({
-      data: {
-        goalId,
-        userId,
-        amount: transaction.amount,
-        date: transaction.date,
-        description: transaction.description || 'Manual contribution',
-        transactionId,
-      },
-    })
-
-    // Update goal current amount
-    await prisma.goal.update({
-      where: { id: goalId },
-      data: {
-        current: {
-          increment: transaction.amount,
+    await prisma.$transaction(async (tx) => {
+      // Create goal activity
+      await tx.goalActivity.create({
+        data: {
+          goalId,
+          userId,
+          amount: transaction.amount,
+          date: transaction.date,
+          description: transaction.description || 'Manual contribution',
+          transactionId,
         },
-        status: goal.current + transaction.amount >= goal.target ? 'COMPLETED' : 'ONGOING',
-        updatedAt: new Date(),
-      },
-    })
+      })
 
-    // Update transaction with goalId
-    await prisma.transaction.update({
-      where: { id: transactionId },
-      data: { goalId },
+      // Update goal current amount atomically; status uses the fresh value.
+      const updatedGoal = await tx.goal.update({
+        where: { id: goalId },
+        data: {
+          current: {
+            increment: transaction.amount,
+          },
+          updatedAt: new Date(),
+        },
+        select: { current: true, target: true },
+      })
+
+      await tx.goal.update({
+        where: { id: goalId },
+        data: {
+          status: updatedGoal.current >= updatedGoal.target ? 'COMPLETED' : 'ONGOING',
+        },
+      })
+
+      // Update transaction with goalId
+      await tx.transaction.update({
+        where: { id: transactionId },
+        data: { goalId },
+      })
     })
   } catch (error) {
     console.error('Error linking transaction to goal:', error)
@@ -231,20 +257,31 @@ export async function unlinkTransactionFromGoal(transactionId: string, userId: s
     })
 
     if (goalActivity) {
-      // Decrease goal current amount
-      await prisma.goal.update({
-        where: { id: transaction.goalId },
-        data: {
-          current: {
-            decrement: goalActivity.amount,
+      await prisma.$transaction(async (tx) => {
+        // Decrease goal current amount atomically and reopen a completed goal
+        // if the removal brings it below target again.
+        const updatedGoal = await tx.goal.update({
+          where: { id: transaction.goalId! },
+          data: {
+            current: {
+              decrement: goalActivity.amount,
+            },
+            updatedAt: new Date(),
           },
-          updatedAt: new Date(),
-        },
-      })
+          select: { current: true, target: true },
+        })
 
-      // Delete goal activity
-      await prisma.goalActivity.delete({
-        where: { id: goalActivity.id },
+        await tx.goal.update({
+          where: { id: transaction.goalId! },
+          data: {
+            status: updatedGoal.current >= updatedGoal.target ? 'COMPLETED' : 'ONGOING',
+          },
+        })
+
+        // Delete goal activity
+        await tx.goalActivity.delete({
+          where: { id: goalActivity.id },
+        })
       })
     }
 

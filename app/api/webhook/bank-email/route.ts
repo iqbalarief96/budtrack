@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { ingestBankEmail, UnknownWalletError } from '@/lib/bank-email-parser'
+import {
+  CaptureOperationConflictError,
+  CaptureOperationPendingError,
+  captureRequestHash,
+  normalizeOperationId,
+  runCaptureOperation,
+} from '@/lib/capture-operation'
 import { timingSafeEqual } from 'crypto'
 
 /**
@@ -57,22 +64,37 @@ export async function POST(req: NextRequest) {
     // wallet name (e.g. "Dompet Utama" vs "Selly").
     const walletName = pickStr('wallet', 'walletName').slice(0, 100) || undefined
 
-    const result = await ingestBankEmail(
-      userId,
-      {
-        sender: pickStr('sender', 'from', 'from_email', 'fromEmail').slice(0, 200),
-        subject: pickStr('subject', 'title').slice(0, 300),
-        body: pickStr('body', 'text', 'plain', 'content').slice(0, 8000),
-      },
-      walletName
-    )
+    // Gmail message ID is required: it is the only stable idempotency key.
+    // Retries of the same mail must replay, never book twice. Older
+    // forwarders without this field get a clear 400 (script must be updated).
+    const messageId = normalizeOperationId(pickStr('messageId', 'message_id', 'id'))
+    if (!messageId) {
+      return NextResponse.json({ error: 'messageId wajib dikirim forwarder untuk dedupe' }, { status: 400 })
+    }
 
-    return NextResponse.json(result, { status: 200 })
+    const email = {
+      sender: pickStr('sender', 'from', 'from_email', 'fromEmail').slice(0, 200),
+      subject: pickStr('subject', 'title').slice(0, 300),
+      body: pickStr('body', 'text', 'plain', 'content').slice(0, 8000),
+    }
+
+    const operation = await runCaptureOperation({
+      key: `gmail:${userId}:${messageId}`,
+      userId,
+      source: 'gmail',
+      requestHash: captureRequestHash({ ...email, walletName: walletName ?? null }),
+      run: () => ingestBankEmail(userId, email, walletName),
+    })
+
+    return NextResponse.json({ ...operation.result, replayed: operation.replayed }, { status: 200 })
   } catch (err: any) {
     if (err instanceof UnknownWalletError) {
       // Config error on the forwarder side — reject loudly instead of
       // booking into the wrong person's wallet.
       return NextResponse.json({ error: err.message }, { status: 422 })
+    }
+    if (err instanceof CaptureOperationConflictError || err instanceof CaptureOperationPendingError) {
+      return NextResponse.json({ error: err.message }, { status: 409 })
     }
     console.error('[bank-email] ingest gagal:', err?.message)
     return NextResponse.json({ error: 'gagal memproses email' }, { status: 500 })

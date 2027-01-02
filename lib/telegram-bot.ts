@@ -1,6 +1,12 @@
 import prisma from '@/lib/prisma'
 import { withComputedBalances } from '@/lib/walletBalance'
 import { createQuickCaptureTransaction, createSignedLedgerCapture } from '@/lib/quick-capture'
+import {
+  CaptureOperationConflictError,
+  CaptureOperationPendingError,
+  captureRequestHash,
+  runCaptureOperation,
+} from '@/lib/capture-operation'
 
 /**
  * Two-way Telegram bot for BudTrack (suami-istri group capture).
@@ -91,6 +97,7 @@ const formatDate = (d: Date) => new Intl.DateTimeFormat('id-ID', {
 }).format(d)
 
 export interface TelegramUpdate {
+  update_id?: number
   message?: {
     message_id: number
     text?: string
@@ -216,55 +223,95 @@ export async function handleTelegramUpdate(
   }
 
   if (actor.role !== 'OWNER' && actor.role !== 'MEMBER') return { text: null }
-  const scope = { userId: actor.user.id, log: { chatId, telegramId, actorId: actor.id } }
+  const userId = actor.user.id
+  const scope = { userId, log: { chatId, telegramId, actorId: actor.id } }
   const args = commandArgs(raw)
-  if (cmd === '/sisa') return { text: await buildSummary(actor.user.id), replyTo: msg.message_id }
-  if (cmd === '/batal') return { text: await revertLastCapture(scope), replyTo: msg.message_id }
-  if (cmd === '/terakhir') return { text: await buildLatest(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
-  if (cmd === '/hari') return { text: await buildPeriodSummary(actor.user.id, actor.defaultWalletName, 'day', args), replyTo: msg.message_id }
-  if (cmd === '/minggu') return { text: await buildPeriodSummary(actor.user.id, actor.defaultWalletName, 'week', args), replyTo: msg.message_id }
-  if (cmd === '/bulan') return { text: await buildPeriodSummary(actor.user.id, actor.defaultWalletName, 'month', args), replyTo: msg.message_id }
-  if (cmd === '/kategori') return { text: await buildCategoryReport(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
-  if (cmd === '/cari') return { text: await buildSearch(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
-  if (cmd === '/budget') return { text: await buildBudget(actor.user.id, actor.defaultWalletName, args), replyTo: msg.message_id }
-  if (cmd === '/edit') return { text: await editCapture(scope, msg.reply_to_message?.text, args), replyTo: msg.message_id }
 
-  if (firstToken.startsWith('/')) {
-    return { text: `Perintah tidak dikenal: \`${md(cmd)}\`. Ketik /help@${opts.identity?.username ?? 'budtrack_auto_bot'}.`, replyTo: msg.message_id }
+  const execute = async (): Promise<BotReply> => {
+    if (cmd === '/sisa') return { text: await buildSummary(userId), replyTo: msg.message_id }
+    if (cmd === '/batal') return { text: await revertLastCapture(scope), replyTo: msg.message_id }
+    if (cmd === '/terakhir') return { text: await buildLatest(userId, actor.defaultWalletName, args), replyTo: msg.message_id }
+    if (cmd === '/hari') return { text: await buildPeriodSummary(userId, actor.defaultWalletName, 'day', args), replyTo: msg.message_id }
+    if (cmd === '/minggu') return { text: await buildPeriodSummary(userId, actor.defaultWalletName, 'week', args), replyTo: msg.message_id }
+    if (cmd === '/bulan') return { text: await buildPeriodSummary(userId, actor.defaultWalletName, 'month', args), replyTo: msg.message_id }
+    if (cmd === '/kategori') return { text: await buildCategoryReport(userId, actor.defaultWalletName, args), replyTo: msg.message_id }
+    if (cmd === '/cari') return { text: await buildSearch(userId, actor.defaultWalletName, args), replyTo: msg.message_id }
+    if (cmd === '/budget') return { text: await buildBudget(userId, actor.defaultWalletName, args), replyTo: msg.message_id }
+    if (cmd === '/edit') return { text: await editCapture(scope, msg.reply_to_message?.text, args), replyTo: msg.message_id }
+
+    if (firstToken.startsWith('/')) {
+      return { text: `Perintah tidak dikenal: \`${md(cmd)}\`. Ketik /help@${opts.identity?.username ?? 'budtrack_auto_bot'}.`, replyTo: msg.message_id }
+    }
+
+    try {
+      const walletHint = actor.defaultWalletName ? { defaultWalletName: actor.defaultWalletName } : undefined
+      const logs: string[] = []
+      // Chat log rows are written inside the capture transaction: no
+      // transaction without its /batal receipt, and no receipt without a row.
+      const ledger = await createSignedLedgerCapture(actor.user.id, raw, walletHint, {
+        onCommitted: async (tx, items) => {
+          for (const item of items) {
+            const log = await tx.telegramCaptureLog.create({
+              data: {
+                chatId, telegramId, actorId: actor.id, rawText: raw,
+                transactionId: item.id, amount: item.amount, status: 'COMMITTED',
+              },
+            })
+            logs.push(log.id)
+          }
+        },
+      })
+      if (ledger?.items?.length) {
+        const first = logs[0].slice(-6)
+        const last = logs[logs.length - 1].slice(-6)
+        return {
+          text: [ledger.message, '', `_/batal membatalkan satu baris, dari #${last} sampai #${first}._`].join('\n'),
+          replyTo: msg.message_id,
+        }
+      }
+      const result = await createQuickCaptureTransaction(actor.user.id, raw, walletHint, {
+        onCommitted: async (tx, items) => {
+          const txData = items[0]
+          const log = await tx.telegramCaptureLog.create({
+            data: {
+              chatId, telegramId, actorId: actor.id, rawText: raw,
+              transactionId: txData?.id ?? null,
+              amount: typeof txData?.amount === 'number' ? txData.amount : null,
+              status: 'COMMITTED',
+            },
+          })
+          logs.push(log.id)
+        },
+      })
+      return { text: [`✅ *Tercatat* (#${logs[0].slice(-6)})`, result.message || ''].filter(Boolean).join('\n'), replyTo: msg.message_id }
+    } catch (err: any) {
+      return { text: `❌ Gagal catat: ${err?.message ?? 'format tidak dikenali'}`, replyTo: msg.message_id }
+    }
   }
 
+  // Telegram redelivers an update when our 200 is late. update_id is the
+  // natural idempotency key: the same update replays the stored reply.
+  if (update.update_id === undefined || update.update_id === null) return execute()
   try {
-    const walletHint = actor.defaultWalletName ? { defaultWalletName: actor.defaultWalletName } : undefined
-    const ledger = await createSignedLedgerCapture(actor.user.id, raw, walletHint)
-    if (ledger?.items?.length) {
-      const logs = []
-      for (const tx of ledger.items) {
-        logs.push(await prisma.telegramCaptureLog.create({
-          data: {
-            chatId, telegramId, actorId: actor.id, rawText: raw,
-            transactionId: tx.id, amount: tx.amount, status: 'COMMITTED',
-          },
-        }))
-      }
-      const first = logs[0].id.slice(-6)
-      const last = logs[logs.length - 1].id.slice(-6)
-      return {
-        text: [ledger.message, '', `_/batal membatalkan satu baris, dari #${last} sampai #${first}._`].join('\n'),
-        replyTo: msg.message_id,
-      }
-    }
-    const result = await createQuickCaptureTransaction(actor.user.id, raw, walletHint)
-    const tx = result.data
-    const log = await prisma.telegramCaptureLog.create({
-      data: {
-        chatId, telegramId, actorId: actor.id, rawText: raw,
-        transactionId: tx?.id ?? null, amount: typeof tx?.amount === 'number' ? tx.amount : null,
-        status: 'COMMITTED',
-      },
+    const operation = await runCaptureOperation({
+      key: `telegram:${opts.identity?.id ?? 'bot'}:${update.update_id}`,
+      userId,
+      source: 'telegram',
+      requestHash: captureRequestHash({
+        chatId,
+        telegramId,
+        messageId: msg.message_id,
+        text: raw,
+        replyTo: msg.reply_to_message?.message_id ?? null,
+      }),
+      run: execute,
     })
-    return { text: [`✅ *Tercatat* (#${log.id.slice(-6)})`, result.message || ''].filter(Boolean).join('\n'), replyTo: msg.message_id }
-  } catch (err: any) {
-    return { text: `❌ Gagal catat: ${err?.message ?? 'format tidak dikenali'}`, replyTo: msg.message_id }
+    return operation.result
+  } catch (err) {
+    if (err instanceof CaptureOperationPendingError || err instanceof CaptureOperationConflictError) {
+      return { text: null }
+    }
+    throw err
   }
 }
 

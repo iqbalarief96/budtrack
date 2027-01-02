@@ -133,6 +133,7 @@ function forwardBankEmails() {
         if (msg.getDate().getTime() < cutoff) continue
 
         var payload = {
+          messageId: id,
           sender: String(msg.getFrom() || '').slice(0, 200),
           subject: String(msg.getSubject() || '').slice(0, 300),
           body: String(msg.getPlainBody() || '').slice(0, MAX_BODY_CHARS),
@@ -233,6 +234,7 @@ function testWebhook() {
     contentType: 'application/json',
     headers: { 'x-webhook-secret': secret },
     payload: JSON.stringify({
+      messageId: 'test-' + Date.now(),
       sender: 'noreply@bca.co.id',
       subject: 'Transaksi Berhasil',
       body: 'Pembayaran QRIS sebesar Rp1.000 di TEST MERCHANT berhasil.',

@@ -123,36 +123,45 @@ export async function autoTrackTransactionToGoals(
           activityAmount 
         });
         
-        // Create goal activity
-        await prisma.goalActivity.create({
-          data: {
-            goalId,
-            amount: activityAmount,
-            description: `Auto-tracked transaction: ${description || type}`,
-            date,
-            transactionId: transactionId,
-            userId
-          }
-        });
-        
-        // Update goal progress - compute the new value to avoid race conditions
-        const newProgress = parseFloat(goal.current) + activityAmount;
-        const newStatus = newProgress >= parseFloat(goal.target) ? 'COMPLETED' : 'ONGOING';
-        
-        await prisma.goal.update({
-          where: { id: goalId },
-          data: {
-            current: newProgress,
-            status: newStatus
-          }
-        });
-        
-        // Update transaction to link it with goal
-        await prisma.transaction.update({
-          where: { id: transactionId },
-          data: { 
-            goalId 
-          }
+        // Bump progress with an atomic conditional update: two captures
+        // landing at once must never lose an increment or exceed a completed
+        // goal. Activity, progress, status and the transaction link share one
+        // transaction so a partial failure cannot leave them out of sync.
+        await prisma.$transaction(async (tx) => {
+          const bumped = await tx.goal.updateMany({
+            where: { id: goalId, status: 'ONGOING' },
+            data: { current: { increment: activityAmount } },
+          });
+          if (bumped.count === 0) return;
+
+          await tx.goalActivity.create({
+            data: {
+              goalId,
+              amount: activityAmount,
+              description: `Auto-tracked transaction: ${description || type}`,
+              date,
+              transactionId: transactionId,
+              userId
+            }
+          });
+
+          const updatedGoal = await tx.goal.findUnique({
+            where: { id: goalId },
+            select: { current: true, target: true },
+          });
+          if (!updatedGoal) return;
+
+          await tx.goal.update({
+            where: { id: goalId },
+            data: {
+              status: updatedGoal.current >= updatedGoal.target ? 'COMPLETED' : 'ONGOING'
+            }
+          });
+
+          await tx.transaction.update({
+            where: { id: transactionId },
+            data: { goalId }
+          });
         });
         
         console.log(`Transaksi #${transactionId} berhasil di-track ke goal #${goalId}`);

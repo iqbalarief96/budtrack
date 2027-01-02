@@ -28,12 +28,23 @@ const QuickTextModal = ({ isOpen, onClose, onSaved }: QuickTextModalProps) => {
   const [loading, setLoading] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const operationIdRef = useRef<string | null>(null)
+
+  const nextOperationId = () => {
+    if (operationIdRef.current) return operationIdRef.current
+    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `web-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    operationIdRef.current = id
+    return id
+  }
 
   useEffect(() => {
     if (!isOpen) {
       setText('')
       setFeedback(null)
       setLoading(false)
+      operationIdRef.current = null
       return
     }
     // Focus the field right away so it behaves like the Shortcut prompt.
@@ -62,7 +73,7 @@ const QuickTextModal = ({ isOpen, onClose, onSaved }: QuickTextModalProps) => {
       const response = await fetch('/api/transactions/quick-text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: value }),
+        body: JSON.stringify({ text: value, operationId: nextOperationId() }),
       })
 
       const data = await response.json().catch(() => ({}))
@@ -73,6 +84,7 @@ const QuickTextModal = ({ isOpen, onClose, onSaved }: QuickTextModalProps) => {
 
       setFeedback({ kind: 'success', text: data.message })
       setText('')
+      operationIdRef.current = null
       inputRef.current?.focus()
 
       if (onSaved) await onSaved()

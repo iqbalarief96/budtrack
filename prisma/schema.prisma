@@ -1616,6 +1616,23 @@ model TelegramCaptureLog {
   @@index([telegramId, createdAt])
 }
 
+/// Jejak operasi tangkap (Telegram/Gmail/Shortcut/web) untuk idempotensi.
+/// Baris dipertahankan walau transaksi dibatalkan: itu bukti operasi sudah diproses.
+model CaptureOperation {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  userId      String
+  source      String
+  requestHash String
+  status      String   @default("PENDING") // PENDING | COMPLETED
+  resultJson  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([source, createdAt])
+}
+
 model HealthMetric {
   id       String   @id @default(cuid())
   userId   String
