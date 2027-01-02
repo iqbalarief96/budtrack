@@ -41,7 +41,6 @@ export async function processReceipt(
 
     // Check if Google Cloud Vision + AI hybrid is requested
     if (model === 'google-vision-ai' || model === 'google-vision-deepseek') {
-        console.log('[RECEIPT-SCANNER] Using Google Cloud Vision + AI hybrid');
         
         if (!keys.googleVisionCredentials) {
             throw new Error('Google Vision credentials belum diupload. Silakan upload di Settings.');
@@ -70,66 +69,16 @@ export async function processReceipt(
                 keys.customEndpoint
             );
             
-            console.log('[RECEIPT-SCANNER] Hybrid processing successful');
             return receiptData;
         } catch (error) {
-            console.error('[RECEIPT-SCANNER] Hybrid failed:', error);
             throw error;
         }
     }
     
     // Check if Google Cloud Vision is requested
     if (model === 'google-vision' || model === 'google-cloud-vision') {
-        console.log('[RECEIPT-SCANNER] Using Google Cloud Vision API');
-        
-        // Check if credentials are configured
-        if (!keys.googleVisionCredentials) {
-            console.warn('[RECEIPT-SCANNER] Google Vision credentials not configured');
-            
-            // Check if we have fallback API keys
-            if (!keys.defaultApiKey && !keys.openaiApiKey && !keys.geminiApiKey && !keys.providerApiKey) {
-                throw new Error(
-                    'Google Vision credentials belum diupload. ' +
-                    'Silakan upload credentials di Settings → AI & Integrations, ' +
-                    'atau gunakan model AI lain (Gemini/GPT).'
-                );
-            }
-            
-            // Fallback to AI-based OCR
-            console.log('[RECEIPT-SCANNER] Falling back to AI-based OCR (no Google Vision credentials)...');
-            // Change model to a valid AI model for fallback
-            model = 'google/gemini-2.0-flash-exp:free'; // Use free Gemini model as fallback
-            console.log('[RECEIPT-SCANNER] Using fallback model:', model);
-            // Continue to AI-based processing below
-        } else {
-            try {
-                const receiptData = await processReceiptWithGoogleVision(
-                    imageBase64,
-                    keys.googleVisionCredentials
-                );
-                
-                console.log('[RECEIPT-SCANNER] Google Vision processing successful');
-                return receiptData;
-            } catch (error) {
-                console.error('[RECEIPT-SCANNER] Google Vision failed:', error);
-                
-                // Check if we have fallback API keys
-                if (!keys.defaultApiKey && !keys.openaiApiKey && !keys.geminiApiKey && !keys.providerApiKey) {
-                    // No fallback available, throw the error
-                    throw new Error(
-                        'Google Vision gagal: ' + (error instanceof Error ? error.message : 'Unknown error') +
-                        '. Tidak ada API key fallback. Silakan setup API key di Settings.'
-                    );
-                }
-                
-                // Fallback to AI-based OCR if Google Vision fails
-                console.log('[RECEIPT-SCANNER] Falling back to AI-based OCR...');
-                // Change model to a valid AI model for fallback
-                model = 'google/gemini-2.0-flash-exp:free'; // Use free Gemini model as fallback
-                console.log('[RECEIPT-SCANNER] Using fallback model:', model);
-                // Continue to AI-based processing below
-            }
-        }
+        if (!keys.googleVisionCredentials) throw new Error('Google Vision belum dikonfigurasi.')
+        return processReceiptWithGoogleVision(imageBase64, keys.googleVisionCredentials)
     }
 
     // Determine which key to use based on the model. providerApiKey is the
@@ -159,17 +108,14 @@ export async function processReceipt(
         provider = 'custom';
         customEndpoint = keys.customEndpoint ?? null;
         model = keys.selectedModel as string;
-        console.log('[DEBUG] Using Custom Endpoint (model from Settings)');
     } else if (!isOpenRouterModel && model.includes('gpt') && keys.openaiApiKey) {
         // Use direct OpenAI API for GPT models if OpenAI key is configured
         apiKey = keys.openaiApiKey;
         provider = 'openai';
-        console.log('[DEBUG] Using direct OpenAI API for GPT model');
     } else if (!isOpenRouterModel && model.includes('gemini') && keys.geminiApiKey) {
         // Use direct Gemini API for Gemini models if Gemini key is configured
         apiKey = keys.geminiApiKey;
         provider = 'google';
-        console.log('[DEBUG] Using direct Gemini API for Gemini model');
     } else if (isCustomProvider && (keys.providerApiKey || keys.defaultApiKey)) {
         // Fallback to the user's Custom Endpoint. The scanner's model ids are
         // OpenRouter/OpenAI/Google ids that won't exist there, so use the model
@@ -179,12 +125,10 @@ export async function processReceipt(
         provider = 'custom';
         customEndpoint = keys.customEndpoint ?? null;
         if (keys.selectedModel) model = keys.selectedModel;
-        console.log('[DEBUG] Falling back to Custom Endpoint (model from Settings)');
     } else if (defaultKey) {
         // Use OpenRouter/DeepSeek for free models or as fallback
         apiKey = defaultKey;
         provider = keys.defaultProvider || 'openrouter';
-        console.log('[DEBUG] Using default API key (OpenRouter/DeepSeek)');
     }
 
     if (!apiKey) {
@@ -258,7 +202,6 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
 `;
 
     try {
-        console.log('[RECEIPT-SCANNER] Calling AI vision API...');
         const response = await generateVisionResponse({
             prompt,
             imageBase64,
@@ -267,8 +210,6 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
             model,
             customEndpoint
         });
-
-        console.log('[RECEIPT-SCANNER] Raw AI response:', response);
 
         // Clean up response if it contains markdown blocks
         let cleanResponse = response.trim();
@@ -281,13 +222,11 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
         try {
             data = JSON.parse(cleanResponse);
         } catch (parseError) {
-            console.error('[RECEIPT-SCANNER] JSON parse error:', parseError);
             throw new Error('Failed to parse AI response as JSON');
         }
 
         // Validate response structure
         if (!data.transaction || !data.items || !Array.isArray(data.items)) {
-            console.error('[RECEIPT-SCANNER] Invalid response structure:', data);
             throw new Error('Invalid receipt data structure from AI');
         }
 
@@ -298,7 +237,6 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
 
         // Validate items
         if (data.items.length === 0) {
-            console.warn('[RECEIPT-SCANNER] No items found, creating default item');
             // Create a single item with total amount
             data.items = [{
                 name: 'Belanja (detail tidak tersedia)',
@@ -313,11 +251,6 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
         const difference = Math.abs(itemsTotal - data.transaction.total_amount);
 
         if (difference > 1) { // Allow 1 rupiah rounding difference
-            console.warn('[RECEIPT-SCANNER] Total mismatch!', {
-                transactionTotal: data.transaction.total_amount,
-                itemsTotal,
-                difference
-            });
 
             // Auto-adjust: add/subtract difference to first item
             if (data.items.length > 0) {
@@ -325,14 +258,11 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan tambahan.
                 data.items[0].total_price += adjustment;
                 data.items[0].unit_price = data.items[0].total_price / data.items[0].quantity;
                 data.items[0].notes = (data.items[0].notes || '') + ' (disesuaikan)';
-                console.log('[RECEIPT-SCANNER] Adjusted first item by:', adjustment);
             }
         }
 
-        console.log('[RECEIPT-SCANNER] Validated receipt data:', data);
         return data;
     } catch (error) {
-        console.error('[RECEIPT-SCANNER] Error processing receipt:', error);
         // Pass through the actual error message if available
         if (error instanceof Error) {
             throw error;

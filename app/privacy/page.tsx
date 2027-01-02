@@ -6,7 +6,7 @@ export default function PrivacyPage() {
   return (
     <div className="max-w-3xl mx-auto px-6 py-12 text-gray-800">
       <h1 className="text-3xl font-bold mb-2">Kebijakan Privasi</h1>
-      <p className="text-sm text-gray-500 mb-8">Terakhir diperbarui: 28 Desember 2026</p>
+      <p className="text-sm text-gray-500 mb-8">Terakhir diperbarui: 2 Januari 2027</p>
 
       <p className="mb-4">
         BudTrack adalah aplikasi pencatat keuangan pribadi yang di-hosting di{' '}
@@ -29,7 +29,28 @@ export default function PrivacyPage() {
       </ul>
       <p className="mb-4">
         BudTrack tidak menjual, menyewakan, atau membagikan data Anda kepada pihak ketiga untuk
-        keperluan iklan. Data Anda tidak dipakai untuk melatih model apa pun.
+        keperluan iklan. BudTrack tidak menggunakan data Anda untuk melatih model.
+      </p>
+
+      <h2 className="text-xl font-semibold mt-6 mb-2">AI, pemindaian, dan ekspor</h2>
+      <p className="mb-4">
+        Saat Anda memakai chatbot atau analisis AI, penyedia AI dapat menerima pertanyaan dan data
+        keuangan yang relevan. RapidOCR membaca struk dan timbangan di server BudTrack terlebih dahulu. Jika hasilnya tidak lengkap dan Anda memberi izin, gambar dapat dikirim ke
+        penyedia OCR atau AI melalui layanan perantara. Gambar laporan bisa berisi data kesehatan.
+        Pangkas informasi pribadi sebelum memindai, atau masukkan data secara manual.
+      </p>
+      <p className="mb-4">
+        Izin kategori, chatbot, struk, pemindaian dan analisis kesehatan terpisah dan nonaktif
+        secara default. Ubah di Settings → Security. Riwayat chatbot baru hanya ada di memori halaman.
+        Hapus data situs di browser untuk membersihkan riwayat versi lama.
+      </p>
+      <p className="mb-4">
+        Setiap hari server membersihkan salinan respons yang selesai, teks log Telegram yang terkait
+        akun dan muatan mentah kesehatan setelah 30 hari. Anda dapat membersihkannya lebih awal di
+        Settings → Security. Bukti pencegah transaksi ganda, transaksi dan pengukuran tetap tersimpan.
+        Salinan cadangan tidak berubah sampai rotasi. Hapus pesan Telegram dan Gmail di layanan asal.
+        Hasil pengukuran disimpan di akun Anda. Masa simpan di layanan pihak ketiga mengikuti
+        kebijakan masing-masing penyedia. Salinan ekspor di perangkat Anda perlu dihapus secara terpisah.
       </p>
 
       <h2 className="text-xl font-semibold mt-6 mb-2">Penyimpanan dan keamanan</h2>

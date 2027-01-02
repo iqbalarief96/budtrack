@@ -816,7 +816,6 @@ const TransactionsPage = () => {
   }
 
   const handleScanComplete = async (response: any) => {
-    console.log('Scanned Receipt Data:', response);
 
     // New API response format: { success: true, data, message }
     if (response.success && response.data) {
@@ -835,7 +834,7 @@ const TransactionsPage = () => {
       const response = await fetch('/api/transactions/from-receipt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data, walletId, categoryId })
+        body: JSON.stringify({ data, walletId, categoryId, confirmed: true })
       });
 
       if (!response.ok) {

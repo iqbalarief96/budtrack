@@ -1,3 +1,4 @@
+import { readChoices } from '@/lib/privacy-consent'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { createAutoSavingsTransfer } from '@/lib/savings/auto-route'
@@ -434,7 +435,7 @@ async function classifyWithUserProvider(
   categories: CategoryChoice[],
 ): Promise<Map<number, string>> {
   const found = new Map<number, string>()
-  if (!rows.length) return found
+  if (!rows.length || rows.length > 30 || !(await readChoices(userId)).classification) return found
   const settings = await prisma.userSettings.findUnique({
     where: { userId },
     select: {
@@ -445,7 +446,9 @@ async function classifyWithUserProvider(
   const apiKey = settings ? providerApiKey(settings) : null
   if (!settings?.provider || !settings.selectedModel || !apiKey) return found
 
-  const names = [...new Set(categories.map((c) => c.name))]
+  const names = [...new Set(categories.filter(c => c.name.length <= 48 &&
+    (c.type === 'BOTH' || rows.some(r => r.type === c.type))).map(c => c.name))].slice(0, 64)
+  if (!names.length) return found
   let answer = ''
   try {
     answer = await generateAIResponse({
@@ -461,11 +464,10 @@ async function classifyWithUserProvider(
         'Balas HANYA JSON array: [{"i":0,"category":"nama persis dari daftar"}].',
         'Jangan membuat kategori baru. Kalau tidak yakin, pakai "Lain-lain".',
         `Kategori: ${JSON.stringify(names)}`,
-        `Transaksi: ${JSON.stringify(rows.map((r) => ({ i: r.index, type: r.type, description: r.description })))}`,
+        `Transaksi: ${JSON.stringify(rows.map((r) => ({ i: r.index, type: r.type, description: r.description.replace(/\S+@\S+|https?:\/\/\S+|\S*\d\S*/gi, '…').slice(0, 64) })))}`,
       ].join('\n'),
     })
   } catch (error) {
-    console.warn('Signed ledger AI classification skipped:', error instanceof Error ? error.message : error)
     return found
   }
 
@@ -478,8 +480,9 @@ async function classifyWithUserProvider(
   }
   if (!Array.isArray(parsed)) return found
   for (const row of parsed) {
-    const source = rows.find((r) => r.index === Number(row?.i))
-    const match = source ? categoryByName(categories, String(row?.category ?? ''), source.type) : undefined
+    const source = rows.find((r) => r.index === row?.i)
+    const match = source && names.includes(row?.category) && categories.find(c =>
+      c.name === row.category && (c.type === source.type || c.type === 'BOTH'))
     if (source && match) found.set(source.index, match.name)
   }
   return found
@@ -1087,7 +1090,7 @@ async function runPostCommitHooks(row: CommittedCapture): Promise<void> {
       }
     }
   } catch (hookErr) {
-    console.warn('Post-transaction hook warning:', hookErr)
+    console.warn('Post-transaction hook failed')
   }
 }
 

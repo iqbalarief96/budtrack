@@ -78,6 +78,8 @@ const formatTime = (timestamp: Date | string) => {
 function MarkdownMessage({ content }: { content: string }) {
   return (
     <ReactMarkdown
+      skipHtml
+      disallowedElements={['img']}
       remarkPlugins={[remarkGfm]}
       components={{
         p: ({ children }) => <p className="mb-4 last:mb-0 leading-7">{children}</p>,
@@ -88,7 +90,7 @@ function MarkdownMessage({ content }: { content: string }) {
         ol: ({ children }) => <ol className="mb-4 ml-5 list-decimal space-y-1.5">{children}</ol>,
         li: ({ children }) => <li className="pl-1 leading-7">{children}</li>,
         strong: ({ children }) => <strong className="font-semibold text-slate-950 dark:text-slate-50">{children}</strong>,
-        a: ({ children, href }) => <a className="text-blue-600 underline underline-offset-2" href={href} target="_blank" rel="noreferrer">{children}</a>,
+        a: ({ children, href }) => !href?.startsWith('https://') ? <>{children}</> : <a className="text-blue-600 underline underline-offset-2" href={href} target="_blank" rel="noreferrer">{children}</a>,
         code: ({ children, className }) => className
           ? <code className={`${className} block overflow-x-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-50`}>{children}</code>
           : <code className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.85em] font-medium text-slate-800">{children}</code>,
@@ -128,6 +130,13 @@ const trimHistoryForRequest = (history: ChatHistoryItem[]): ChatHistoryItem[] =>
 };
 
 export default function FinanceChatbot() {
+  const { data: session } = useSession()
+  const { selectedWallet } = useWallet()
+  if (!session?.user?.id) return null
+  return <Conversation key={`${session.user.id}:${selectedWallet?.id ?? 'all'}`} />
+}
+
+function Conversation() {
   const [messages, setMessages] = useState<ChatMessage[]>([welcomeMessage]);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -143,46 +152,14 @@ export default function FinanceChatbot() {
   const { toast } = useToast();
   const summary = useChatbotSummary(selectedWallet?.id);
 
-  const storageKey = useMemo(
-    () => `chat-history-${selectedWallet?.id ?? 'all'}`,
-    [selectedWallet]
-  );
   const promptChips = useMemo(() => getContextPrompts(summary.data), [summary.data]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isLoading]);
 
-  useEffect(() => {
-    if (!session || !storageKey) return;
-
-    try {
-      const savedChat = localStorage.getItem(storageKey);
-      if (!savedChat) {
-        setMessages([welcomeMessage]);
-        setChatHistory([]);
-        return;
-      }
-
-      const savedMessages = JSON.parse(savedChat) as ChatMessage[];
-      setMessages(savedMessages.length ? savedMessages : [welcomeMessage]);
-      setChatHistory(savedMessages
-        .filter((msg) => msg.id !== 'welcome')
-        .map((msg) => ({ role: msg.role, content: msg.content }))
-        .slice(-10));
-    } catch (err) {
-      console.error('Error loading chat history:', err);
-    }
-  }, [session, storageKey]);
-
-  const saveMessages = (nextMessages: ChatMessage[]) => {
-    if (!session || !storageKey) return;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(nextMessages));
-    } catch (err) {
-      console.error('Error saving chat history:', err);
-    }
-  };
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
 
   const sendMessage = async (messageText = inputMessage, options?: { appendUser?: boolean }) => {
     const text = messageText.trim();
@@ -217,10 +194,11 @@ export default function FinanceChatbot() {
     setChatHistory(nextHistory);
     setInputMessage('');
     setIsLoading(true);
-    saveMessages(baseMessages);
+    request.current = new AbortController()
 
     try {
       const response = await fetch('/api/ai/chatbot', {
+        signal: request.current.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: text, walletId: selectedWallet?.id, history: nextHistory, stream: true }),
@@ -292,13 +270,12 @@ export default function FinanceChatbot() {
       const finalMessage: ChatMessage = { ...placeholder, content: finalReply, actions: finalActions, status: 'done' };
       const finalMessages = [...baseMessages, finalMessage];
       setMessages(finalMessages);
-      saveMessages(finalMessages);
 
       const finalHistory = trimHistoryForRequest([...nextHistory, { role: 'assistant' as const, content: finalMessage.content }]);
       setChatHistory(finalHistory);
       summary.refresh();
     } catch (error) {
-      console.error('Error getting chatbot response:', error);
+      if (error instanceof Error && error.name === 'AbortError') return
       const errorMessage: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -308,7 +285,6 @@ export default function FinanceChatbot() {
       };
       const finalMessages = [...baseMessages, errorMessage];
       setMessages(finalMessages);
-      saveMessages(finalMessages);
       toast({
         title: 'Chatbot error',
         description: error instanceof Error ? error.message : 'Failed to get chatbot response.',
@@ -323,7 +299,7 @@ export default function FinanceChatbot() {
   const clearChat = () => {
     setMessages([welcomeMessage]);
     setChatHistory([]);
-    if (storageKey) localStorage.removeItem(storageKey);
+    request.current?.abort()
     toast({ title: 'Chat reset', description: 'Riwayat chat wallet ini dibersihkan.' });
   };
 

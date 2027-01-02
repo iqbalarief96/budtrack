@@ -161,13 +161,7 @@ export function VoiceTransactionRecorder({ onClose, onSuccess }: VoiceTransactio
     setErrorMessage(null);
     
     try {
-      const result = await processVoiceTransaction(
-        audioBlob,
-        settings.apiKey,
-        settings,
-        categories,
-        wallets
-      );
+      const result = await processVoiceTransaction(audioBlob, settings);
       
       if (result.success && result.transaction) {
         setTransactionData(result.transaction);

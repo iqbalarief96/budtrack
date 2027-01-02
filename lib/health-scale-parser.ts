@@ -1,7 +1,5 @@
 import { generateVisionResponse } from './ai'
 import { resolveAIConfig } from './ai-settings'
-import path from 'path'
-import os from 'os'
 
 export interface ParsedScaleReport {
   weight?: number | null
@@ -49,105 +47,11 @@ RULES:
 2. If any metric is missing or not visible in the image, set its value to null.
 3. Clean percentage signs (%) and units (kg, kcal) so only numbers are returned.`
 
-async function getLocal9RouterApiKey(): Promise<string | null> {
-  try {
-    const { execSync } = await import('child_process')
-    // Cek di .9router atau .9router-go
-    const dbPaths = [
-      path.join(os.homedir(), '.9router', 'db', 'data.sqlite'),
-      path.join(os.homedir(), '.9router-go', 'db', 'data.sqlite'),
-    ]
-    for (const p of dbPaths) {
-      try {
-        const out = execSync(`sqlite3 "${p}" "SELECT key FROM apiKeys WHERE isActive = 1 LIMIT 1;"`, {
-          encoding: 'utf8',
-          timeout: 2000,
-        }).trim()
-        if (out) return out
-      } catch (_) {}
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-async function call9RouterVision(imageBase64: string, apiKey: string): Promise<string> {
-  let base64Only = imageBase64
-  if (base64Only.startsWith('data:')) {
-    const idx = base64Only.indexOf('base64,')
-    if (idx !== -1) base64Only = base64Only.substring(idx + 7)
-  }
-
-  // Coba port 20128 (9router v1 aktif dengan Antigravity vision) atau 20133
-  const ports = [20128, 20133]
-  let lastErr = ''
-
-  for (const port of ports) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'ag/gemini-3.8-flash-high',
-          stream: false,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: SCALE_OCR_PROMPT },
-                {
-                  type: 'image_url',
-                  image_url: {
-                    url: `data:image/jpeg;base64,${base64Only}`,
-                  },
-                },
-              ],
-            },
-          ],
-          temperature: 0.1,
-          max_tokens: 1500,
-        }),
-      })
-
-      if (response.ok) {
-        const json = await response.json()
-        const content = json.choices?.[0]?.message?.content
-        if (content) return content
-      } else {
-        const txt = await response.text().catch(() => '')
-        lastErr = `Port ${port} error ${response.status}: ${txt}`
-      }
-    } catch (e: any) {
-      lastErr = `Port ${port} fetch failed: ${e.message}`
-    }
-  }
-
-  throw new Error(lastErr || 'Gagal memanggil model vision lokal di 9Router.')
-}
-
 export async function parseScaleReportImage(
   imageBase64: string,
   userSettings: any
 ): Promise<ParsedScaleReport> {
   let responseText = ''
-
-  // 1. Prioritaskan 9Router lokal (ag/gemini-3.8-flash-high)
-  const routerKey = await getLocal9RouterApiKey()
-  if (routerKey) {
-    try {
-      console.log('[SCALE-OCR] Memanggil 9Router Vision Gateway lokal...')
-      responseText = await call9RouterVision(imageBase64, routerKey)
-    } catch (e: any) {
-      console.warn('[SCALE-OCR] 9Router lokal gagal, fallback ke userSettings:', e.message)
-    }
-  }
-
-  // 2a. Custom Endpoint dari Settings: kirim gambar ke endpoint user sendiri
-  // (sebelumnya provider 'custom' jatuh ke OpenRouter dan selalu gagal).
   const aiConfig = resolveAIConfig(userSettings)
   if (!responseText && aiConfig?.provider === 'custom') {
     responseText = await generateVisionResponse({
@@ -155,41 +59,25 @@ export async function parseScaleReportImage(
       imageBase64,
       provider: 'custom',
       apiKey: aiConfig.apiKey,
-      model: aiConfig.model,
+      model: aiConfig.customEndpoint?.replace(/\/+$/, '') === 'http://127.0.0.1:20128/v1'
+        ? process.env.BUDTRACK_SCALE_MODEL || 'ag/gemini-3.8-flash-high' : aiConfig.model,
       customEndpoint: aiConfig.customEndpoint,
     })
   }
 
-  // 2b. Fallback ke konfigurasi API userSettings BudTrack jika lokal tidak berhasil
   if (!responseText) {
-    const provider = userSettings?.provider || 'openai'
-    const apiKey =
-      userSettings?.customApiKey ||
-      userSettings?.openaiApiKey ||
-      userSettings?.geminiApiKey ||
-      userSettings?.apiKey ||
-      process.env.OPENAI_API_KEY ||
-      process.env.GEMINI_API_KEY
-
-    if (!apiKey) {
-      throw new Error('Tidak ada API Key Vision yang aktif di 9Router maupun Settings BudTrack.')
-    }
-
-    let model = userSettings?.selectedModel || 'gpt-4o-mini'
-    if (provider === 'google') model = 'gemini-1.5-flash-latest'
-
+    const provider = userSettings?.provider
+    const apiKey = provider === 'openai' ? userSettings.openaiApiKey
+      : provider === 'google' ? userSettings.geminiApiKey
+      : provider === 'openrouter' ? aiConfig?.apiKey : null
+    if (!apiKey || !userSettings.selectedModel) throw new Error('Vision belum dikonfigurasi.')
     responseText = await generateVisionResponse({
-      prompt: SCALE_OCR_PROMPT,
-      imageBase64,
-      provider,
-      apiKey,
-      model,
+      prompt: SCALE_OCR_PROMPT, imageBase64, provider, apiKey, model: userSettings.selectedModel,
     })
   }
 
   // Clean JSON string
   let cleaned = responseText.trim()
-  console.log('[SCALE-OCR] Raw AI response (first 500 chars):', cleaned.slice(0, 500))
   if (cleaned.startsWith('```json')) {
     cleaned = cleaned.replace(/^```json/, '').replace(/```$/, '').trim()
   } else if (cleaned.startsWith('```')) {
@@ -216,7 +104,6 @@ export async function parseScaleReportImage(
       measurementDate: parsed.measurementDate || null,
     }
   } catch (err: any) {
-    console.error('Failed to parse AI vision output as JSON:', responseText)
     throw new Error('Gagal mengekstrak JSON dari output AI Vision: ' + err.message)
   }
 }

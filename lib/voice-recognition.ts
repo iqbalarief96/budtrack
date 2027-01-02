@@ -1,5 +1,3 @@
-import { generateAIResponse } from './ai';
-
 interface VoiceRecognitionResult {
   success: boolean;
   transaction?: {
@@ -13,28 +11,7 @@ interface VoiceRecognitionResult {
   error?: string;
 }
 
-/**
- * Processes voice input and extracts transaction details
- * 
- * @param audioBlob Audio recording blob
- * @param apiKey API key for the speech recognition service
- * @param userSettings User settings including language and AI provider info
- * @param categories Available categories for classification
- * @param wallets Available wallets for the user
- * @returns Processed transaction details or error
- */
-export async function processVoiceTransaction(
-  audioBlob: Blob,
-  apiKey: string,
-  userSettings: {
-    language: string;
-    provider: string;
-    selectedModel: string;
-    customEndpoint?: string | null;
-  },
-  categories: Array<{id: string, name: string, type: 'INCOME' | 'EXPENSE' | 'BOTH'}>,
-  wallets: Array<{id: string, name: string}>
-): Promise<VoiceRecognitionResult> {
+export async function processVoiceTransaction(audioBlob: Blob, userSettings: { language: string }): Promise<VoiceRecognitionResult> {
   try {
     // Convert audio to text using browser's Speech Recognition API
     const transcription = await convertSpeechToText(audioBlob, userSettings.language);
@@ -46,23 +23,11 @@ export async function processVoiceTransaction(
       };
     }
     
-    // Use AI to extract transaction details from the transcription
-    const transactionDetails = await extractTransactionDetails(
-      transcription,
-      userSettings.provider,
-      apiKey,
-      userSettings.selectedModel,
-      categories,
-      wallets,
-      userSettings.customEndpoint
-    );
-    
-    return {
-      success: true,
-      transaction: transactionDetails
-    };
+    const body = new FormData()
+    body.set('transcription', transcription)
+    const response = await fetch('/api/voice-transcribe', { method: 'POST', body })
+    return await response.json()
   } catch (error) {
-    console.error('Error processing voice transaction:', error);
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Terjadi kesalahan saat memproses suara'
@@ -107,7 +72,6 @@ async function convertSpeechToText(audioBlob: Blob, language: string = 'id-ID'):
         }
       })
       .catch(error => {
-        console.error('Speech recognition error:', error);
         reject(error);
       });
   });
@@ -138,17 +102,14 @@ async function tryDirectTranscription(audioBlob: Blob, language: string): Promis
       };
       
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        console.error('Direct transcription error', event.error);
         errorOccurred = true;
         // Don't reject, just mark as error and let onend handle it
       };
       
       recognition.onend = () => {
         if (finalTranscript.trim()) {
-          console.log('Direct transcription successful:', finalTranscript);
           resolve(finalTranscript.trim());
         } else {
-          console.log('Direct transcription returned empty or error occurred');
           resolve(''); // Return empty string to indicate failure but not error
         }
       };
@@ -173,19 +134,16 @@ async function tryDirectTranscription(audioBlob: Blob, language: string): Promis
           if (reader.result instanceof ArrayBuffer) {
             audioContext.decodeAudioData(reader.result)
               .then(audioBuffer => {
-                console.log('Audio buffer created for recognition');
                 // The audio buffer is now available for further processing
                 // Currently Web Speech API doesn't directly accept audioBuffer
               })
               .catch(error => {
-                console.error('Error decoding audio data:', error);
               });
           }
         };
         reader.readAsArrayBuffer(audioBlob);
       }
     } catch (error) {
-      console.error('Error in direct transcription:', error);
       resolve(''); // Return empty to try the next method
     }
   });
@@ -220,7 +178,6 @@ async function tryPlaybackTranscription(audioBlob: Blob, language: string): Prom
       };
       
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        console.error('Playback transcription error', event.error);
         // Don't reject, let onend handle it
       };
       
@@ -248,133 +205,10 @@ async function tryPlaybackTranscription(audioBlob: Blob, language: string): Prom
       };
       
       audio.play().catch(error => {
-        console.error('Error playing audio', error);
         resolve(''); // Return empty to try next method
       });
     } catch (error) {
-      console.error('Error in playback transcription:', error);
       resolve(''); // Return empty to try the next method
     }
   });
 }
-
-/**
- * Uses AI to extract transaction details from the transcribed text
- */
-async function extractTransactionDetails(
-  transcription: string,
-  provider: string,
-  apiKey: string,
-  model: string,
-  categories: Array<{id: string, name: string, type: 'INCOME' | 'EXPENSE' | 'BOTH'}>,
-  wallets: Array<{id: string, name: string}>,
-  customEndpoint?: string | null
-): Promise<{
-  type: 'INCOME' | 'EXPENSE';
-  amount: number;
-  description: string;
-  categoryId?: string;
-  walletId?: string;
-  date?: string;
-}> {
-  // Create prompt for AI to extract transaction details
-  const prompt = `
-    Analisis transaksi keuangan dari kalimat berikut:
-    "${transcription}"
-    
-    Kategori yang tersedia:
-    ${categories.map(c => `- ${c.name} (${c.type})`).join('\n')}
-    
-    Dompet yang tersedia:
-    ${wallets.map(w => `- ${w.name}`).join('\n')}
-    
-    Ekstrak detailnya dalam format JSON dengan struktur berikut:
-    {
-      "type": "INCOME" atau "EXPENSE",
-      "amount": angka (tanpa mata uang atau tanda baca),
-      "description": deskripsi transaksi,
-      "categoryName": nama kategori (paling cocok dari daftar di atas),
-      "walletName": nama dompet (paling cocok dari daftar di atas atau kosong jika tidak disebutkan),
-      "date": tanggal dalam format "YYYY-MM-DD" (kosong jika tidak disebutkan, gunakan hari ini jika hanya menyebut "hari ini")
-    }
-    
-    Contoh input:
-    "Belanja di supermarket tadi 150 ribu dari dompet utama"
-    
-    Contoh output:
-    {
-      "type": "EXPENSE",
-      "amount": 150000,
-      "description": "Belanja di supermarket",
-      "categoryName": "Food",
-      "walletName": "Utama",
-      "date": "2023-07-26"
-    }
-    
-    Hanya berikan JSON, tanpa penjelasan tambahan.
-  `;
-  
-  try {
-    // Get AI response
-    const response = await generateAIResponse({
-      prompt,
-      provider,
-      apiKey,
-      model,
-      customEndpoint
-    });
-    
-    // Extract JSON from response (in case AI adds extra text)
-    const jsonMatch = response.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('Format respons AI tidak valid');
-    }
-    
-    // Parse the JSON
-    const parsedData = JSON.parse(jsonMatch[0]);
-    
-    // Validate required fields
-    if (!parsedData.type || !parsedData.amount || !parsedData.description) {
-      throw new Error('Informasi transaksi tidak lengkap, mohon berikan detil lebih jelas');
-    }
-    
-    // Find matching category ID from name
-    let categoryId: string | undefined;
-    if (parsedData.categoryName) {
-      const matchedCategory = categories.find(
-        c => c.name.toLowerCase() === parsedData.categoryName.toLowerCase() && 
-             (c.type === parsedData.type || c.type === 'BOTH')
-      );
-      categoryId = matchedCategory?.id;
-    }
-    
-    // Find matching wallet ID from name
-    let walletId: string | undefined;
-    if (parsedData.walletName) {
-      const matchedWallet = wallets.find(
-        w => w.name.toLowerCase() === parsedData.walletName.toLowerCase()
-      );
-      walletId = matchedWallet?.id;
-    }
-    
-    return {
-      type: parsedData.type,
-      amount: parsedData.amount,
-      description: parsedData.description,
-      categoryId,
-      walletId,
-      date: parsedData.date
-    };
-  } catch (error) {
-    console.error('Error extracting transaction details:', error);
-    throw new Error('Tidak dapat mengekstrak detil transaksi dari input suara');
-  }
-}
-
-// Types for TypeScript compatibility with the Web Speech API
-declare global {
-  interface Window {
-    SpeechRecognition: typeof SpeechRecognition;
-    webkitSpeechRecognition: typeof SpeechRecognition;
-  }
-} 

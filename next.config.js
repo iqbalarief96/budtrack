@@ -1,9 +1,8 @@
 /** @type {import('next').NextConfig} */
 
-// Baseline security headers for every response. CSP is intentionally not set
-// here yet: the app uses inline scripts/styles and third-party APIs, so a
-// strict CSP needs to be rolled out (Report-Only first) and tuned separately.
+// Keep violation reports on-origin; never retain their URLs.
 const securityHeaders = [
+  { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; report-uri /api/csp-report" },
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -15,7 +14,10 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }]
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'private, no-store' }] },
+    ]
   },
   serverExternalPackages: ['pdf-parse', 'pdfjs-dist'],
   typescript: {

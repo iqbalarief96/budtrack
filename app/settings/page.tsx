@@ -7,6 +7,7 @@ import {
 } from 'react-icons/fi'
 import { useSession } from 'next-auth/react'
 import SessionPanel from './SessionPanel'
+import PrivacyPanel from './PrivacyPanel'
 import { useTheme } from '../providers/ThemeProvider'
 import MigrateSavingsButton from '@/components/MigrateSavingsButton'
 import SavingsRulesPanel from '@/components/savings/SavingsRulesPanel'
@@ -867,6 +868,7 @@ const SettingsPage = () => {
               <div>
                 <h2 className="text-xl font-semibold mb-4">Security & Privacy</h2>
                 <div className="space-y-4">
+                  <PrivacyPanel />
                   <SessionPanel email={session.user.email ?? ''} />
 
                   {/* Change Password */}

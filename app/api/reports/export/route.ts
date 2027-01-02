@@ -1,3 +1,4 @@
+import { csvCell } from '@/lib/csv-cell'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -133,7 +134,6 @@ async function fetchAllReportData(walletId: string, startDate: string, endDate: 
     
     return completeData;
   } catch (error) {
-    console.error('Error fetching all report data:', error);
     // Return original data if we encounter an error
     return originalData;
   }
@@ -149,7 +149,6 @@ async function generateReportAnalysis(userId: string, data: any, startDate: stri
     
     const aiConfig = resolveAIConfig(settings);
     if (!aiConfig) {
-      console.warn('AI settings not configured for user');
       return null;
     }
     
@@ -201,7 +200,6 @@ async function generateReportAnalysis(userId: string, data: any, startDate: stri
     
     return analysis;
   } catch (error) {
-    console.error('Error generating AI analysis:', error);
     return null;
   }
 }
@@ -956,7 +954,6 @@ async function generatePDF(data: any, reportType: string, startDate: string, end
     const pdfOutput = doc.output('arraybuffer');
     return Buffer.from(pdfOutput);
   } catch (error) {
-    console.error('Error generating PDF:', error);
     // Fallback to CSV as a last resort
     return generateCSV(data, reportType, `${reportType.toUpperCase()} Report - PDF generation failed, CSV provided instead`);
   }
@@ -1089,23 +1086,6 @@ function generateExcel(data: any, reportType: string): Promise<Buffer> {
   return writeXlsxFile(sheets).toBuffer()
 }
 
-// Helper function to escape CSV field values
-function escapeCSV(field: any): string {
-  if (field === null || field === undefined) {
-    return '';
-  }
-  
-  const stringValue = String(field);
-  
-  // If the field contains commas, quotes, or newlines, wrap it in quotes
-  if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
-    // Double up any quotes
-    return `"${stringValue.replace(/"/g, '""')}"`;
-  }
-  
-  return stringValue;
-}
-
 function generateCSV(data: any, reportType: string, headerNote?: string): Buffer {
   let rows: string[][] = []
   
@@ -1205,7 +1185,7 @@ function generateCSV(data: any, reportType: string, headerNote?: string): Buffer
   }
   
   // Convert to properly escaped CSV with BOM for Excel compatibility
-  const csv = rows.map(row => row.map(field => escapeCSV(field)).join(',')).join('\r\n');
+  const csv = rows.map(row => row.map(field => csvCell(field)).join(',')).join('\r\n');
   const BOM = '\uFEFF'; // Add BOM for proper UTF-8 recognition in Excel
   return Buffer.from(BOM + csv, 'utf-8');
 }

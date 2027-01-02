@@ -71,6 +71,9 @@ export async function runCaptureOperation<T>(input: {
       )
     }
 
+    if (existing.status === 'COMPLETED' && !existing.resultJson) {
+      throw new CaptureOperationConflictError('Operasi sudah tercatat. Detail respons tidak disimpan lagi.')
+    }
     if (existing.status === 'COMPLETED' && existing.resultJson) {
       return { result: JSON.parse(existing.resultJson) as T, replayed: true }
     }

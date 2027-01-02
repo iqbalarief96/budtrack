@@ -129,7 +129,6 @@ export async function POST(req: NextRequest) {
     const flightsClimbed = toInt(body.flightsClimbed ?? body.flights_climbed ?? body.flights)
 
     const source = (body.source || 'apple_health').trim()
-    const rawPayload = JSON.stringify(body).slice(0, 5000)
 
     // 3. Resolve walletId dari nama wallet (opsional)
     let walletId: string | null = null
@@ -172,7 +171,6 @@ export async function POST(req: NextRequest) {
 
     const payloadData: any = {
       source,
-      rawPayload,
       ...(weight !== null && { weight }),
       ...(bmi !== null && { bmi }),
       ...(bodyFat !== null && { bodyFat }),
@@ -262,7 +260,6 @@ export async function POST(req: NextRequest) {
       previousDate: previousRecord?.date?.toISOString().split('T')[0] || null,
     })
   } catch (error: any) {
-    console.error('Health sync error:', error)
     return NextResponse.json(
       {
         success: false,

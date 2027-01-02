@@ -12,6 +12,7 @@ interface ReceiptScannerProps {
 }
 
 const MODELS = [
+    { id: 'rapidocr', name: 'RapidOCR lokal', provider: 'local' },
     { id: 'openai/gpt-4o', name: '✨ GPT-4o (Best Quality - Recommended)', provider: 'openai' },
     { id: 'google-vision-ai', name: '🚀 Google Vision + AI Pengaturan (Cepat & Akurat!)', provider: 'hybrid' },
     { id: 'custom-endpoint', name: '🔌 Custom Endpoint (model dari Pengaturan)', provider: 'custom' },
@@ -34,7 +35,7 @@ const MODEL_DESCRIPTIONS: Record<string, string> = {
 export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [isScanning, setIsScanning] = useState(false);
-    const [selectedModel, setSelectedModel] = useState(MODELS[0].id); // Default to GPT-4o (best quality)
+    const [selectedModel, setSelectedModel] = useState(MODELS[0].id);
     const [showVisionWarning, setShowVisionWarning] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -84,12 +85,10 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                     const tryCompress = () => {
                         try {
                             const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                            console.log(`[Compress] Canvas toDataURL success, dataUrl length: ${dataUrl.length}`);
 
                             // Extract and sanitize base64 string (remove any whitespace/newlines)
                             const parts = dataUrl.split(',');
                             if (parts.length !== 2) {
-                                console.error('[Compress] Invalid dataUrl format, parts:', parts.length);
                                 reject(new Error('Format data URL tidak valid'));
                                 return;
                             }
@@ -102,12 +101,9 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                                 .replace(/[^A-Za-z0-9+/=]/g, '')  // Keep only valid base64 chars
                                 .trim();
 
-                            console.log(`[Compress] Base64 extracted, length: ${base64.length}, first 50 chars: ${base64.substring(0, 50)}`);
-                            console.log(`[Compress] Last 20 chars: ${base64.substring(base64.length - 20)}`);
 
                             // Basic validation - just check if we have data
                             if (!base64 || base64.length < 100) {
-                                console.error('[Compress] Base64 too short or empty');
                                 reject(new Error('Data gambar tidak valid'));
                                 return;
                             }
@@ -117,10 +113,8 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
 
                             // Check size (base64 is ~1.37x original size)
                             const estimatedSize = (base64.length * 3) / 4;
-                            console.log(`[Compress] Estimated size: ${(estimatedSize / 1024 / 1024).toFixed(2)}MB, Quality: ${quality}, Attempt: ${attempts + 1}`);
 
                             if (estimatedSize <= maxSize || quality <= 0.5 || attempts >= maxAttempts) {
-                                console.log(`[Compress] Compression complete! Final size: ${(estimatedSize / 1024 / 1024).toFixed(2)}MB, Quality: ${quality}`);
                                 resolve(base64);
                             } else {
                                 attempts++;
@@ -128,7 +122,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                                 tryCompress();
                             }
                         } catch (err) {
-                            console.error('[Compress] Error in tryCompress:', err);
                             reject(err);
                         }
                     };
@@ -136,7 +129,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                     try {
                         tryCompress();
                     } catch (err) {
-                        console.error('[Compress] Error starting compression:', err);
                         reject(err);
                     }
                 };
@@ -161,16 +153,11 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
         const isIOS = (/iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream) ||
                      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-        console.log('[ReceiptScanner] Device detected - iOS:', isIOS);
-        console.log('[ReceiptScanner] User Agent:', navigator.userAgent);
-        console.log('[ReceiptScanner] Platform:', navigator.platform);
-        console.log('[ReceiptScanner] Max Touch Points:', navigator.maxTouchPoints);
 
         if (isIOS) {
             // iOS: Compress and send as Blob to avoid base64 atob() issues
             try {
                 toast.info('Memproses gambar...');
-                console.log('[ReceiptScanner] iOS: Original file size:', (file.size / 1024 / 1024).toFixed(2), 'MB');
 
                 // Compress image to under 4MB using Canvas
                 const reader = new FileReader();
@@ -221,46 +208,34 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                     };
                 });
 
-                console.log('[ReceiptScanner] iOS: Compressed size:', (compressedBlob.size / 1024 / 1024).toFixed(2), 'MB');
 
                 const formData = new FormData();
                 formData.append('file', compressedBlob, 'receipt.jpg');
                 formData.append('model', selectedModel);
 
-                console.log('[ReceiptScanner] iOS: Fetching API...');
                 const response = await fetch('/api/scan-receipt', {
                     method: 'POST',
                     body: formData
                 });
 
-                console.log('[ReceiptScanner] iOS: Response status:', response.status, response.statusText);
-                console.log('[ReceiptScanner] iOS: Response content-type:', response.headers.get('content-type'));
 
                 if (!response.ok) {
                     let errorText = '';
                     try {
                         const error = await response.json();
-                        console.error('[ReceiptScanner] API JSON error:', error);
                         errorText = error.error || 'Gagal memproses struk';
                     } catch (parseError) {
                         errorText = await response.text();
-                        console.error('[ReceiptScanner] API text error:', errorText);
                     }
                     throw new Error(errorText || 'Gagal memproses struk');
                 }
 
-                console.log('[ReceiptScanner] iOS: Parsing response JSON...');
                 const data = await response.json();
-                console.log('[ReceiptScanner] iOS: Response data:', data);
 
                 onScanComplete(data);
                 setIsOpen(false);
                 toast.success('Struk berhasil diproses!');
             } catch (error) {
-                console.error('[ReceiptScanner] iOS Scan error:', error);
-                console.error('[ReceiptScanner] iOS Error name:', error instanceof Error ? error.name : 'Unknown');
-                console.error('[ReceiptScanner] iOS Error message:', error instanceof Error ? error.message : 'Unknown');
-                console.error('[ReceiptScanner] iOS Error stack:', error instanceof Error ? error.stack : 'No stack');
 
                 const errorMessage = error instanceof Error ? error.message : 'Gagal memproses struk';
                 toast.error(errorMessage);
@@ -283,7 +258,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                 throw new Error('Gambar terlalu kecil atau tidak valid');
             }
 
-            console.log(`[ReceiptScanner] Sending image: ${(base64.length * 3 / 4 / 1024 / 1024).toFixed(2)}MB, Model: ${selectedModel}`);
 
             // iOS Safari compatibility: Validate base64 before sending
             try {
@@ -292,24 +266,17 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                 if (!/^[A-Za-z0-9+/]*={0,2}$/.test(testString)) {
                     throw new Error('Invalid base64 characters detected');
                 }
-                console.log('[ReceiptScanner] Base64 validation passed');
             } catch (validationError) {
-                console.error('[ReceiptScanner] Base64 validation failed:', validationError);
                 throw new Error('Gagal memvalidasi data gambar. Coba lagi.');
             }
 
             // iOS Safari workaround: Convert base64 to Blob and send as FormData
             // iOS Safari has issues with large base64 strings in JSON
-            console.log('[ReceiptScanner] Converting base64 to blob for iOS compatibility');
 
             let byteCharacters;
             try {
                 byteCharacters = atob(base64);
-                console.log('[ReceiptScanner] atob() success, decoded length:', byteCharacters.length);
             } catch (atobError) {
-                console.error('[ReceiptScanner] atob() failed:', atobError);
-                console.error('[ReceiptScanner] Base64 sample (first 200 chars):', base64.substring(0, 200));
-                console.error('[ReceiptScanner] Base64 sample (last 200 chars):', base64.substring(base64.length - 200));
                 throw new Error('Gagal decode gambar. Error: ' + (atobError instanceof Error ? atobError.message : 'Unknown'));
             }
 
@@ -324,7 +291,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
             formData.append('file', blob, 'receipt.jpg');
             formData.append('model', selectedModel);
 
-            console.log('[ReceiptScanner] Sending as FormData, blob size:', (blob.size / 1024 / 1024).toFixed(2), 'MB');
 
             const response = await fetch('/api/scan-receipt', {
                 method: 'POST',
@@ -333,7 +299,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
 
             if (!response.ok) {
                 const error = await response.json();
-                console.error('[ReceiptScanner] API error:', error);
                 throw new Error(error.error || 'Gagal memproses struk');
             }
 
@@ -342,7 +307,6 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
             setIsOpen(false);
             toast.success('Struk berhasil diproses!');
         } catch (error) {
-            console.error('[ReceiptScanner] Scan error:', error);
             const errorMessage = error instanceof Error ? error.message : 'Gagal memproses struk';
             toast.error(errorMessage);
         } finally {
@@ -368,7 +332,7 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
 
                 <div className="space-y-4 py-4">
                     <div className="space-y-2">
-                        <label className="text-sm font-medium">Pilih Model AI</label>
+                        <label className="text-sm font-medium">Metode pemindaian</label>
                         <Select value={selectedModel} onValueChange={setSelectedModel}>
                             <SelectTrigger>
                                 <SelectValue />
@@ -382,7 +346,7 @@ export function ReceiptScanner({ onScanComplete }: ReceiptScannerProps) {
                             </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
-                            Pastikan API Key untuk model yang dipilih sudah diatur di Pengaturan.
+                            RapidOCR berjalan di server BudTrack. Pilihan lain hanya dipakai jika hasil lokal belum lengkap dan izin struk aktif di Settings → Security.
                         </p>
                         {MODEL_DESCRIPTIONS[selectedModel] && (
                             <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">

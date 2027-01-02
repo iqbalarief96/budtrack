@@ -1,3 +1,4 @@
+import { approvedEndpoint } from '@/lib/approved-endpoint'
 import { extractToolCalls, stripToolCalls } from '@/lib/ai/actions/extract'
 
 type ChatRole = 'system' | 'user' | 'assistant'
@@ -42,11 +43,6 @@ function compactModel(provider: string, model: string): string {
   return model
 }
 
-function normalizeBaseUrl(endpoint?: string | null): string {
-  const base = endpoint?.trim().replace(/\/+$/, '')
-  if (!base) throw new Error('Custom endpoint is required')
-  return base
-}
 
 function providerConfig(params: AIRequestParams): ProviderConfig {
   const provider = params.provider.toLowerCase()
@@ -81,10 +77,10 @@ function providerConfig(params: AIRequestParams): ProviderConfig {
   }
 
   if (provider === 'custom') {
-    const base = normalizeBaseUrl(params.customEndpoint)
+    const base = approvedEndpoint(params.customEndpoint)
     return {
       name: 'Custom provider',
-      baseUrls: [base, ...(base.endsWith('/v1') ? [] : [`${base}/v1`])],
+      baseUrls: [base],
       timeoutMs,
     }
   }
@@ -96,7 +92,25 @@ function chatCompletionUrls(baseUrls: string[]): string[] {
   return baseUrls.map((base) => `${base}/chat/completions`)
 }
 
-function safeJson(text: string): any | null {
+async function readProviderText(response: Response) {
+  const reader = response.body?.getReader()
+  if (!reader) return ''
+  let size = 0
+  let text = ''
+  const decoder = new TextDecoder()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    size += value.byteLength
+    if (size > 2 * 1024 * 1024) {
+      await reader.cancel()
+      throw new Error('Provider response too large')
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+}
+
+function safeJson(text: string): any {
   try {
     return JSON.parse(text)
   } catch {
@@ -112,7 +126,6 @@ function extractMessage(payload: any): string {
   }
   return typeof content === 'string' ? content.trim() : ''
 }
-
 
 function extractSseDelta(line: string): string {
   if (!line.startsWith('data:')) return ''
@@ -162,11 +175,6 @@ function parseChatResponse(text: string): string {
   throw new Error('Invalid AI response format')
 }
 
-function errorMessageFromBody(text: string): string {
-  const json = safeJson(text)
-  return json?.error?.message || json?.message || text.slice(0, 500) || 'Empty response body'
-}
-
 async function postChatCompletion(params: AIRequestParams, messages: ChatMessage[]): Promise<string> {
   const cfg = providerConfig(params)
   const urls = chatCompletionUrls(cfg.baseUrls)
@@ -178,6 +186,7 @@ async function postChatCompletion(params: AIRequestParams, messages: ChatMessage
     for (const url of urls) {
       try {
         const response = await fetch(url, {
+          redirect: 'error',
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -195,9 +204,9 @@ async function postChatCompletion(params: AIRequestParams, messages: ChatMessage
           signal: controller.signal,
         })
 
-        const text = await response.text()
+        const text = await readProviderText(response)
         if (!response.ok) {
-          failures.push(`${url} -> ${response.status}: ${errorMessageFromBody(text)}`)
+          failures.push(`HTTP ${response.status}`)
           continue
         }
 
@@ -206,7 +215,7 @@ async function postChatCompletion(params: AIRequestParams, messages: ChatMessage
         if (error instanceof Error && error.name === 'AbortError') {
           throw new Error(`${cfg.name} request timed out after ${Math.round(cfg.timeoutMs / 1000)}s`)
         }
-        failures.push(`${url} -> ${error instanceof Error ? error.message : String(error)}`)
+        failures.push('request failed')
       }
     }
   } finally {
@@ -220,7 +229,6 @@ export async function generateAIResponse(params: AIRequestParams): Promise<strin
   try {
     return await postChatCompletion(params, [{ role: 'user', content: params.prompt }])
   } catch (error) {
-    console.error('Error generating AI response:', error)
     throw error
   }
 }
@@ -312,6 +320,7 @@ async function* streamChatCompletion(params: AIRequestParams, messages: ChatMess
 
     try {
       const response = await fetch(url, {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -330,8 +339,8 @@ async function* streamChatCompletion(params: AIRequestParams, messages: ChatMess
       })
 
       if (!response.ok) {
-        const text = await response.text()
-        failures.push(`${url} -> ${response.status}: ${errorMessageFromBody(text)}`)
+        await response.body?.cancel()
+        failures.push(`HTTP ${response.status}`)
         continue
       }
 
@@ -366,7 +375,7 @@ async function* streamChatCompletion(params: AIRequestParams, messages: ChatMess
       if (error instanceof Error && error.name === 'AbortError') {
         throw new Error(`${cfg.name} stream timed out after ${Math.round(timeoutMs / 1000)}s`)
       }
-      failures.push(`${url} -> ${error instanceof Error ? error.message : String(error)}`)
+      failures.push('request failed')
     } finally {
       clearTimeout(timeoutId)
     }
@@ -414,7 +423,6 @@ export async function generateChatbotResponse(params: ChatbotParams): Promise<st
 
     return parseChatbotToolCalls(raw).visibleText
   } catch (error) {
-    console.error('Error generating chatbot response:', error)
     throw error
   }
 }
@@ -474,11 +482,9 @@ export async function detectUnusualSpending(
     try {
       return JSON.parse(response);
     } catch (e) {
-      console.error('Failed to parse unusual spending response:', e);
       return { unusual: false };
     }
   } catch (error) {
-    console.error('Error detecting unusual spending:', error);
     return { unusual: false };
   }
 }
@@ -511,12 +517,10 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
       );
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout for images
+    const visionSignal = AbortSignal.timeout(60000)
 
     // Google Gemini Direct API
     if (provider === 'google') {
-      console.log('[DEBUG] Using direct Google Gemini API');
 
       // Map model names to Gemini API format
       // Remove provider prefix (google/, openai/, etc)
@@ -545,21 +549,16 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
         apiVersion = 'v1';
       }
 
-      console.log('[DEBUG] Original model:', model);
-      console.log('[DEBUG] Mapped Gemini model:', geminiModel);
-      console.log('[DEBUG] Using API version:', apiVersion);
-
       // Strip data URL prefix - Gemini expects raw base64 without prefix
       const base64Only = imageBase64.replace(/^data:image\/[^;]+;base64,/, '');
-      console.log('[DEBUG] Original imageBase64 length:', imageBase64.length);
-      console.log('[DEBUG] Stripped base64 length:', base64Only.length);
 
-      const apiUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models/${geminiModel}:generateContent?key=${apiKey}`;
-      console.log('[DEBUG] Gemini API URL:', apiUrl.replace(apiKey, 'API_KEY_HIDDEN'));
+      const apiUrl = `https://generativelanguage.googleapis.com/${apiVersion}/models/${geminiModel}:generateContent`;
 
       const response = await fetch(apiUrl, {
+        redirect: 'error',
         method: 'POST',
         headers: {
+          'x-goog-api-key': apiKey,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -579,23 +578,19 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
             maxOutputTokens: 2000,
           }
         }),
-        signal: controller.signal
+        signal: visionSignal
       });
 
-      clearTimeout(timeoutId);
+
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        console.error('[DEBUG] Gemini API error response:', errorData);
-        const errorMessage = errorData?.error?.message || `HTTP error ${response.status}`;
-        throw new Error(`Gemini API error: ${errorMessage}`);
+        throw new Error(`Gemini HTTP ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = JSON.parse(await readProviderText(response));
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
       if (!text) {
-        console.error('[DEBUG] Invalid Gemini response format:', data);
         throw new Error('Invalid response format from Gemini API');
       }
 
@@ -604,19 +599,15 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
 
     // OpenAI Direct API
     if (provider === 'openai') {
-      console.log('[DEBUG] Using direct OpenAI API');
 
       // Remove provider prefix (openai/, google/, etc)
       let openaiModel = model.replace('openai/', '').replace('google/', '');
-      console.log('[DEBUG] Original model:', model);
-      console.log('[DEBUG] Mapped OpenAI model:', openaiModel);
 
       // Strip existing data URL prefix to avoid double prefix
       const base64Only = imageBase64.replace(/^data:image\/[^;]+;base64,/, '');
-      console.log('[DEBUG] Original imageBase64 length:', imageBase64.length);
-      console.log('[DEBUG] Stripped base64 length:', base64Only.length);
 
       const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -644,18 +635,16 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
           temperature: 0.1,
           max_tokens: 2000
         }),
-        signal: controller.signal
+        signal: visionSignal
       });
 
-      clearTimeout(timeoutId);
+
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        const errorMessage = errorData?.error?.message || `HTTP error ${response.status}`;
-        throw new Error(`OpenAI API error: ${errorMessage}`);
+        throw new Error(`OpenAI HTTP ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = JSON.parse(await readProviderText(response));
       const message = data.choices?.[0]?.message?.content;
 
       if (!message) {
@@ -665,17 +654,15 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
       return message;
     }
 
-    // OpenRouter / DeepSeek (default)
-    console.log('[DEBUG] Using OpenRouter API');
-    console.log('[DEBUG] OpenRouter model:', model);
-    console.log('[DEBUG] Image size:', imageBase64.length, 'characters');
+    if (provider !== 'openrouter') {
+      throw new Error('Unsupported vision provider')
+    }
 
     // Strip existing data URL prefix to avoid double prefix
     const base64Only = imageBase64.replace(/^data:image\/[^;]+;base64,/, '');
-    console.log('[DEBUG] Original imageBase64 length:', imageBase64.length);
-    console.log('[DEBUG] Stripped base64 length:', base64Only.length);
 
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      redirect: 'error',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -705,27 +692,16 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
         temperature: 0.1,
         max_tokens: 2000
       }),
-      signal: controller.signal
+      signal: visionSignal
     });
 
-    clearTimeout(timeoutId);
+
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      console.error('[DEBUG] OpenRouter error response:', JSON.stringify(errorData, null, 2));
-
-      // Check for rate limiting error
-      if (errorData?.error?.code === 429 || errorData?.error?.metadata?.raw?.includes('rate-limited')) {
-        const rawMessage = errorData?.error?.metadata?.raw || '';
-        throw new Error(`Model sedang rate-limited. Coba ganti model atau tunggu sebentar lalu coba lagi. Detail: ${rawMessage}`);
-      }
-
-      const errorMessage = errorData?.error?.message || `HTTP error ${response.status}`;
-      throw new Error(`OpenRouter API error: ${errorMessage}`);
+      throw new Error(`OpenRouter HTTP ${response.status}`);
     }
 
-    const data = await response.json();
-    console.log('[DEBUG] OpenRouter response:', JSON.stringify(data, null, 2));
+    const data = JSON.parse(await readProviderText(response));
     const choice = data.choices?.[0];
     const message = choice?.message?.content;
 
@@ -735,7 +711,6 @@ export async function generateVisionResponse(params: AIRequestParams & { imageBa
 
     return message;
   } catch (error) {
-    console.error('Error generating vision response:', error);
     throw error;
   }
 }

@@ -1,3 +1,8 @@
+import { localReceipt, recognize } from '@/lib/rapid-ocr'
+import { consentRequired } from '@/lib/privacy-consent'
+import { visionPath } from '@/lib/settings-privacy'
+import { cleanOcrImage, maxOcrRequest } from '@/lib/ocr-image'
+import { tooLarge } from '@/lib/account-guard'
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -7,14 +12,14 @@ import { resolveProviderApiKey } from '@/lib/ai-settings';
 
 export async function POST(request: NextRequest) {
     try {
-        console.log('[SCAN-RECEIPT] Request received');
 
         const session = await getServerSession(authOptions);
         if (!session?.user?.id) {
-            console.log('[SCAN-RECEIPT] Unauthorized - no session');
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
-        console.log('[SCAN-RECEIPT] User authenticated:', session.user.id);
+
+
+        if (await tooLarge(request, maxOcrRequest)) return NextResponse.json({ error: 'File terlalu besar' }, { status: 413 })
 
         // Support both JSON (ReceiptScanner.tsx) and FormData (ScanReceiptButton.tsx)
         const contentType = request.headers.get('content-type') || '';
@@ -23,103 +28,73 @@ export async function POST(request: NextRequest) {
 
         if (contentType.includes('application/json')) {
             // Handle JSON request (ReceiptScanner.tsx)
-            console.log('[SCAN-RECEIPT] Processing JSON request');
             const body = await request.json();
             imageBase64 = body.imageBase64;
             model = body.model || null;
 
-            console.log('[SCAN-RECEIPT] JSON data:', {
-                hasImageBase64: !!imageBase64,
-                base64Length: imageBase64?.length,
-                base64Prefix: imageBase64?.substring(0, 50),
-                model: model || 'default'
-            });
-
             if (!imageBase64) {
-                console.log('[SCAN-RECEIPT] Error: No imageBase64 provided in JSON');
                 return NextResponse.json({ error: 'Image base64 is required' }, { status: 400 });
-            }
-
-            // Add data URL prefix if not present
-            if (!imageBase64.startsWith('data:image')) {
-                imageBase64 = `data:image/jpeg;base64,${imageBase64}`;
-                console.log('[SCAN-RECEIPT] Added data URL prefix');
             }
         } else {
             // Handle FormData request (ScanReceiptButton.tsx)
-            console.log('[SCAN-RECEIPT] Processing FormData request');
             const formData = await request.formData();
             const file = formData.get('file') as File;
             model = formData.get('model') as string | null;
 
-            console.log('[SCAN-RECEIPT] File info:', {
-                hasFile: !!file,
-                fileName: file?.name,
-                fileType: file?.type,
-                fileSize: file?.size,
-                model: model || 'default'
-            });
-
-            if (!file) {
-                console.log('[SCAN-RECEIPT] Error: No file provided in FormData');
+            if (!(file instanceof Blob)) {
                 return NextResponse.json({ error: 'Image file is required' }, { status: 400 });
             }
 
             // Convert file to base64
-            console.log('[SCAN-RECEIPT] Converting file to base64...');
             const bytes = await file.arrayBuffer();
             const buffer = Buffer.from(bytes);
             imageBase64 = `data:${file.type};base64,${buffer.toString('base64')}`;
-            console.log('[SCAN-RECEIPT] Base64 length:', imageBase64.length);
-            console.log('[SCAN-RECEIPT] Base64 prefix:', imageBase64.substring(0, 50));
         }
 
+        imageBase64 = (await cleanOcrImage(imageBase64)) ?? ''
+        if (!imageBase64) return NextResponse.json({ success: false, error: 'Gunakan JPEG, PNG atau WebP valid, maksimal 8 MiB dan 24 MP.' }, { status: 400 })
+
+        const lines = await recognize(imageBase64).catch(() => null)
+        if (!lines) return NextResponse.json({ success: false, error: 'OCR lokal sibuk atau tidak tersedia. Coba lagi.' }, { status: 503 })
+        const local = localReceipt(lines)
+        if (local) return NextResponse.json({ success: true, engine: 'rapidocr', data: local, message: 'RapidOCR: periksa tanggal, barang dan total sebelum menyimpan.' })
+        if (!model || model === 'rapidocr') return NextResponse.json({ success: false, error: 'Total atau rincian belum cocok. Coba foto lebih jelas atau pilih AI cadangan.' }, { status: 422 })
+        const denied = await consentRequired(session.user.id, 'receipt')
+        if (denied) return denied
+
         // Fetch user settings to get API keys
-        console.log('[SCAN-RECEIPT] Fetching user settings...');
         const userSettings = await prisma.userSettings.findUnique({
             where: { userId: session.user.id }
         });
 
         if (!userSettings) {
-            console.log('[SCAN-RECEIPT] Error: User settings not found');
             return NextResponse.json({ error: 'Settings not found. Please configure your AI settings first.' }, { status: 404 });
         }
-
-        console.log('[SCAN-RECEIPT] User settings found:', {
-            hasOpenAI: !!userSettings.openaiApiKey,
-            hasGemini: !!userSettings.geminiApiKey,
-            hasDefault: !!userSettings.apiKey,
-            hasGoogleVision: !!userSettings.googleVisionCredentials,
-            provider: userSettings.provider
-        });
 
         const keys = {
             openaiApiKey: userSettings.openaiApiKey,
             geminiApiKey: userSettings.geminiApiKey,
             defaultApiKey: userSettings.apiKey,
             defaultProvider: userSettings.provider,
-            googleVisionCredentials: userSettings.googleVisionCredentials,
+            googleVisionCredentials: userSettings.googleVisionCredentials === visionPath(session.user.id) ? userSettings.googleVisionCredentials : null,
             providerApiKey: resolveProviderApiKey(userSettings),
             customEndpoint: userSettings.provider === 'custom' ? userSettings.customEndpoint : null,
             selectedModel: userSettings.selectedModel
         };
 
-        console.log('[SCAN-RECEIPT] Processing receipt with model:', model || 'google/gemini-2.0-flash-exp:free');
-        const receiptData = await processReceipt(imageBase64, model || 'google/gemini-2.0-flash-exp:free', keys);
-
-        console.log('[SCAN-RECEIPT] Receipt data extracted:', JSON.stringify(receiptData, null, 2));
+        if (model !== null && (typeof model !== 'string' || model.length > 128)) return NextResponse.json({ error: 'Invalid model' }, { status: 400 })
+        const receiptData = await processReceipt(imageBase64, model, keys);
 
         // Return extracted data for preview (don't save yet)
         return NextResponse.json({
             success: true,
+            engine: 'vision',
             data: receiptData,
             message: `Receipt scanned! Found ${receiptData.items.length} items.`
         });
     } catch (error) {
-        console.error('[SCAN-RECEIPT] Error:', error);
-        console.error('[SCAN-RECEIPT] Error stack:', error instanceof Error ? error.stack : 'No stack trace');
         return NextResponse.json(
-            { error: error instanceof Error ? error.message : 'Failed to scan receipt' },
+            { error: 'Failed to scan receipt' },
             { status: 500 }
         );
     }

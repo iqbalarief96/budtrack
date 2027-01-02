@@ -13,7 +13,6 @@ export async function processReceiptWithGoogleVision(
     credentialsPath?: string
 ): Promise<ReceiptData> {
     try {
-        console.log('[GOOGLE-VISION] Starting OCR processing...');
 
         // Initialize Google Vision client
         const clientConfig: any = {};
@@ -25,39 +24,29 @@ export async function processReceiptWithGoogleVision(
             
             let finalPath = credentialsPath;
             
-            console.log('[GOOGLE-VISION] Original credentials path:', credentialsPath);
             
             // If relative path, make it absolute from project root
             if (!path.isAbsolute(credentialsPath)) {
                 finalPath = path.join(process.cwd(), credentialsPath);
-                console.log('[GOOGLE-VISION] Converted to absolute path:', finalPath);
             }
             
             // Check if file exists
             if (!fs.existsSync(finalPath)) {
-                console.error('[GOOGLE-VISION] File not found at:', finalPath);
-                console.error('[GOOGLE-VISION] Current working directory:', process.cwd());
                 throw new Error(`Credentials file not found: ${finalPath}`);
             }
             
-            console.log('[GOOGLE-VISION] ✓ Credentials file exists');
             
             // Try to read and validate the file
             try {
                 const fileContent = fs.readFileSync(finalPath, 'utf8');
                 const credentials = JSON.parse(fileContent);
-                console.log('[GOOGLE-VISION] ✓ Credentials file is valid JSON');
-                console.log('[GOOGLE-VISION] Project ID:', credentials.project_id);
             } catch (readError) {
-                console.error('[GOOGLE-VISION] Error reading credentials file:', readError);
                 throw new Error(`Failed to read credentials file: ${readError instanceof Error ? readError.message : 'Unknown error'}`);
             }
             
             clientConfig.keyFilename = finalPath;
-            console.log('[GOOGLE-VISION] Using credentials from:', finalPath);
         } else {
             // Try to use GOOGLE_APPLICATION_CREDENTIALS environment variable
-            console.log('[GOOGLE-VISION] Using default credentials from environment');
         }
 
         const client = new vision.ImageAnnotatorClient(clientConfig);
@@ -67,12 +56,12 @@ export async function processReceiptWithGoogleVision(
         
         // Convert base64 to buffer
         const imageBuffer = Buffer.from(base64Only, 'base64');
-        console.log('[GOOGLE-VISION] Image buffer size:', imageBuffer.length, 'bytes');
 
         // Perform text detection
-        console.log('[GOOGLE-VISION] Calling Vision API for text detection...');
-        const [result] = await client.textDetection(imageBuffer);
-        const detections = result.textAnnotations;
+        const [batch] = await client.batchAnnotateImages({
+            requests: [{ image: { content: imageBuffer }, features: [{ type: 'TEXT_DETECTION' }] }],
+        }, { timeout: 30000 }).finally(() => client.close());
+        const detections = batch.responses?.[0]?.textAnnotations;
 
         if (!detections || detections.length === 0) {
             throw new Error('No text detected in the image');
@@ -80,25 +69,19 @@ export async function processReceiptWithGoogleVision(
 
         // First annotation contains all detected text
         const fullText = detections[0].description || '';
-        console.log('[GOOGLE-VISION] Detected text:', fullText);
-        console.log('[GOOGLE-VISION] Text length:', fullText.length, 'characters');
 
         // Parse the detected text to extract receipt information
         const receiptData = parseReceiptText(fullText);
         
-        console.log('[GOOGLE-VISION] Parsed receipt data:', JSON.stringify(receiptData, null, 2));
         
         // Log parsing quality
         if (receiptData.items.length === 0) {
-            console.warn('[GOOGLE-VISION] ⚠️ No items parsed - consider using AI for better accuracy');
         } else if (receiptData.items.length === 1 && receiptData.items[0].name.includes('tidak tersedia')) {
-            console.warn('[GOOGLE-VISION] ⚠️ Only default item created - consider using AI for better accuracy');
         }
         
         return receiptData;
 
     } catch (error) {
-        console.error('[GOOGLE-VISION] Error:', error);
         throw new Error(
             error instanceof Error 
                 ? `Google Vision API error: ${error.message}` 
@@ -112,7 +95,6 @@ export async function processReceiptWithGoogleVision(
  * This is a basic parser - you may need to customize based on your receipt formats
  */
 function parseReceiptText(text: string): ReceiptData {
-    console.log('[GOOGLE-VISION] Parsing receipt text...');
     
     const lines = text.split('\n').map(line => line.trim()).filter(line => line.length > 0);
     
@@ -144,7 +126,6 @@ function parseReceiptText(text: string): ReceiptData {
             const parsedDate = parseDateString(dateStr);
             if (parsedDate) {
                 receiptData.transaction.date = parsedDate;
-                console.log('[GOOGLE-VISION] Found date:', parsedDate);
                 break;
             }
         }
@@ -159,7 +140,6 @@ function parseReceiptText(text: string): ReceiptData {
             const amount = parseInt(amountStr, 10);
             if (!isNaN(amount) && amount > 0) {
                 receiptData.transaction.total_amount = amount;
-                console.log('[GOOGLE-VISION] Found total:', amount);
                 break;
             }
         }
@@ -203,7 +183,6 @@ function parseReceiptText(text: string): ReceiptData {
 
     // If no items found, create a single default item
     if (receiptData.items.length === 0 && receiptData.transaction.total_amount > 0) {
-        console.log('[GOOGLE-VISION] No items parsed, creating default item');
         receiptData.items.push({
             name: 'Belanja (detail tidak tersedia)',
             quantity: 1,
@@ -220,7 +199,6 @@ function parseReceiptText(text: string): ReceiptData {
         receiptData.transaction.total_amount = itemsTotal;
     } else if (itemsTotal > 0 && Math.abs(itemsTotal - receiptData.transaction.total_amount) > 1) {
         // If totals don't match, adjust first item
-        console.log('[GOOGLE-VISION] Total mismatch, adjusting...');
         const adjustment = receiptData.transaction.total_amount - itemsTotal;
         receiptData.items[0].total_price += adjustment;
         receiptData.items[0].unit_price = Math.round(receiptData.items[0].total_price / receiptData.items[0].quantity);
@@ -243,7 +221,6 @@ export async function processReceiptWithGoogleVisionAI(
     aiCustomEndpoint?: string | null
 ): Promise<ReceiptData> {
     try {
-        console.log('[GOOGLE-VISION-AI] Starting hybrid OCR + AI parsing...');
 
         // Step 1: Use Google Vision for fast OCR
         const path = require('path');
@@ -268,19 +245,18 @@ export async function processReceiptWithGoogleVisionAI(
         const base64Only = imageBase64.replace(/^data:image\/[^;]+;base64,/, '');
         const imageBuffer = Buffer.from(base64Only, 'base64');
         
-        console.log('[GOOGLE-VISION-AI] Calling Google Vision for OCR...');
-        const [result] = await client.textDetection(imageBuffer);
-        const detections = result.textAnnotations;
+        const [batch] = await client.batchAnnotateImages({
+            requests: [{ image: { content: imageBuffer }, features: [{ type: 'TEXT_DETECTION' }] }],
+        }, { timeout: 30000 }).finally(() => client.close());
+        const detections = batch.responses?.[0]?.textAnnotations;
 
         if (!detections || detections.length === 0) {
             throw new Error('No text detected in the image');
         }
 
         const ocrText = detections[0].description || '';
-        console.log('[GOOGLE-VISION-AI] ✓ OCR complete, text length:', ocrText.length);
 
         // Step 2: Use AI to parse the OCR text
-        console.log('[GOOGLE-VISION-AI] Parsing with AI:', aiProvider, aiModel);
         
         const prompt = `
 Dari text struk belanja berikut (hasil OCR), ekstrak informasi dalam format JSON:
@@ -350,11 +326,9 @@ Balas HANYA dengan JSON yang valid, tanpa backticks atau penjelasan.
             }];
         }
 
-        console.log('[GOOGLE-VISION-AI] ✓ Hybrid processing complete!');
         return data;
 
     } catch (error) {
-        console.error('[GOOGLE-VISION-AI] Error:', error);
         throw new Error(
             error instanceof Error 
                 ? `Google Vision + AI error: ${error.message}` 
@@ -400,7 +374,6 @@ function parseDateString(dateStr: string): string | null {
 
         return null;
     } catch (error) {
-        console.error('[GOOGLE-VISION] Error parsing date:', error);
         return null;
     }
 }

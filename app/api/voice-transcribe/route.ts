@@ -1,3 +1,4 @@
+import { consentRequired } from '@/lib/privacy-consent'
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const denied = await consentRequired(session.user.id, 'classification')
+    if (denied) return denied
     // Get the user's settings
     const userSettings = await prisma.userSettings.findUnique({
       where: {
@@ -37,7 +40,7 @@ export async function POST(request: Request) {
     const transcription = formData.get('transcription') as string;
     
     // If no transcription is provided (client-side transcription failed)
-    if (!transcription) {
+    if (typeof transcription !== 'string' || !transcription || transcription.length > 2000) {
       return NextResponse.json(
         { error: 'Transcription tidak ditemukan' },
         { status: 400 }
@@ -47,10 +50,7 @@ export async function POST(request: Request) {
     // Fetch categories and wallets for the user
     const categories = await prisma.category.findMany({
       where: {
-        OR: [
-          { userId: session.user.id },
-          { isDefault: true } // Default categories instead of system categories
-        ]
+        userId: session.user.id
       },
       select: {
         id: true,
@@ -169,7 +169,6 @@ export async function POST(request: Request) {
       }
     });
   } catch (error) {
-    console.error('Error processing voice transcription:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

@@ -48,9 +48,8 @@ export async function POST(request: NextRequest) {
 
     const json = allocationSerializer.serialize(typedConfig);
 
-    return NextResponse.json({ json, filename: `${config.name.replace(/\s+/g, '-')}-allocation.json` });
+    return NextResponse.json({ json, filename: `${config.name.replace(/\s+/g, '-')}-allocation.json` }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('Error exporting config:', error);
     return NextResponse.json(
       { error: 'Gagal mengekspor konfigurasi' },
       { status: 500 }

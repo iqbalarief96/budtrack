@@ -1,3 +1,7 @@
+import { consentRequired } from '@/lib/privacy-consent'
+import { recognize, localScale, validScale } from '@/lib/rapid-ocr'
+import { cleanOcrImage, maxOcrRequest } from '@/lib/ocr-image'
+import { tooLarge } from '@/lib/account-guard'
 import { NextResponse, NextRequest } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
@@ -61,10 +65,9 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // 2. Ambil UserSettings untuk konfigurasi AI vision
-    const userSettings = await prisma.userSettings.findUnique({
-      where: { userId },
-    })
+
+    if (await tooLarge(req, maxOcrRequest)) return NextResponse.json({ error: 'File terlalu besar' }, { status: 413 })
+
 
     // 3. Extract Image Base64
     let imageBase64 = ''
@@ -79,7 +82,7 @@ export async function POST(req: NextRequest) {
     } else if (contentType.includes('multipart/form-data')) {
       uploadedFormData = await req.formData()
       const file = uploadedFormData.get('file') as File || uploadedFormData.get('image') as File
-      if (file) {
+      if (file instanceof Blob) {
         const bytes = await file.arrayBuffer()
         const buffer = Buffer.from(bytes)
         imageBase64 = `data:${file.type || 'image/jpeg'};base64,${buffer.toString('base64')}`
@@ -109,11 +112,26 @@ export async function POST(req: NextRequest) {
         },
         select: { id: true },
       })
-      if (wallet) walletId = wallet.id
+      if (!wallet) return NextResponse.json({ success: false, error: 'Dompet tidak ditemukan.' }, { status: 404 })
+      walletId = wallet.id
     }
 
-    // 5. Proses OCR Vision dengan AI
-    const parsedData = await parseScaleReportImage(imageBase64, userSettings)
+    imageBase64 = (await cleanOcrImage(imageBase64)) ?? ''
+    if (!imageBase64) return NextResponse.json({ success: false, error: 'Gunakan JPEG, PNG atau WebP valid, maksimal 8 MiB dan 24 MP.' }, { status: 400 })
+
+    const lines = await recognize(imageBase64).catch(() => null)
+    if (!lines) return NextResponse.json({ success: false, error: 'OCR lokal sibuk atau tidak tersedia. Coba lagi.' }, { status: 503 })
+    const local = localScale(lines)
+    let parsedData = local
+    if (!parsedData) {
+      const denied = await consentRequired(userId, 'healthScan')
+      if (denied) return NextResponse.json({ success: false, error: 'OCR lokal belum yakin. Coba gambar lebih jelas. Tidak ada data tersimpan atau dikirim ke AI.' }, { status: 422 })
+      const settings = await prisma.userSettings.findUnique({ where: { userId } })
+      parsedData = await parseScaleReportImage(imageBase64, settings)
+    }
+    if (!validScale(parsedData)) {
+      return NextResponse.json({ success: false, error: 'Metrik tidak terbaca.' }, { status: 422 })
+    }
 
     // Tentukan tanggal pengukuran
     // Selalu pakai hari ini sebagai default. Tanggal di report sering kali tanggal
@@ -141,7 +159,6 @@ export async function POST(req: NextRequest) {
 
     const payload: any = {
       source: 'scale_report_image',
-      rawPayload: JSON.stringify(parsedData).slice(0, 5000),
       ...(parsedData.weight != null && { weight: parsedData.weight }),
       ...(parsedData.bmi != null && { bmi: parsedData.bmi }),
       ...(parsedData.bodyFat != null && { bodyFat: parsedData.bodyFat }),
@@ -210,17 +227,17 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      engine: local ? 'rapidocr' : 'vision',
       message: msg,
-      data: savedRecord,
+      data: { ...savedRecord, rawPayload: undefined },
       delta,
       previousDate: previousRecord?.date?.toISOString().split('T')[0] || null,
     })
   } catch (error: any) {
-    console.error('Scan scale report error:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Gagal memproses gambar report timbangan.',
+        error: 'Gagal memproses gambar report timbangan.',
       },
       { status: 500 }
     )

@@ -1,3 +1,5 @@
+import { approvedEndpoint } from '@/lib/approved-endpoint'
+import { providerSecret } from '@/lib/settings-privacy'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -9,7 +11,7 @@ const DEFAULT_BASE_URLS: Record<string, string> = {
 }
 
 function normalizeBaseUrl(provider: string, customEndpoint?: string) {
-  const base = provider === 'custom' ? customEndpoint : DEFAULT_BASE_URLS[provider]
+  const base = provider === 'custom' ? approvedEndpoint(customEndpoint) : DEFAULT_BASE_URLS[provider]
   if (!base) throw new Error('Custom endpoint is required')
   return base.replace(/\/+$/, '')
 }
@@ -28,7 +30,8 @@ export async function POST(request: Request) {
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
-    const { provider, apiKey, customEndpoint } = await request.json()
+    const { provider, apiKey: submitted, customEndpoint } = await request.json()
+    const apiKey = await providerSecret(session.user.id, provider, submitted, customEndpoint)
     if (!provider || !apiKey) return NextResponse.json({ error: 'Provider and API key are required' }, { status: 400 })
 
     const baseUrl = normalizeBaseUrl(provider, customEndpoint)
@@ -38,15 +41,14 @@ export async function POST(request: Request) {
     }
     const urls = [
       `${baseUrl}/models`,
-      ...(baseUrl.endsWith('/v1') ? [] : [`${baseUrl}/v1/models`]),
     ]
 
     const failures: string[] = []
     for (const url of urls) {
-      const response = await fetch(url, { headers })
+      const response = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) })
       if (!response.ok) {
-        const text = await response.text().catch(() => '')
-        failures.push(`${url} -> ${response.status}: ${text.slice(0, 160)}`)
+        await response.body?.cancel()
+        failures.push(`HTTP ${response.status}`)
         continue
       }
 

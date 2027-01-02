@@ -253,7 +253,7 @@ export async function handleTelegramUpdate(
           for (const item of items) {
             const log = await tx.telegramCaptureLog.create({
               data: {
-                chatId, telegramId, actorId: actor.id, rawText: raw,
+                chatId, telegramId, actorId: actor.id, rawText: '',
                 transactionId: item.id, amount: item.amount, status: 'COMMITTED',
               },
             })
@@ -274,7 +274,7 @@ export async function handleTelegramUpdate(
           const txData = items[0]
           const log = await tx.telegramCaptureLog.create({
             data: {
-              chatId, telegramId, actorId: actor.id, rawText: raw,
+              chatId, telegramId, actorId: actor.id, rawText: '',
               transactionId: txData?.id ?? null,
               amount: typeof txData?.amount === 'number' ? txData.amount : null,
               status: 'COMMITTED',

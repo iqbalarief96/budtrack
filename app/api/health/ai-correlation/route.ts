@@ -1,3 +1,5 @@
+import { approvedEndpoint } from '@/lib/approved-endpoint'
+import { consentRequired } from '@/lib/privacy-consent'
 import { NextResponse, NextRequest } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
@@ -9,22 +11,15 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
-    let userId = session?.user?.id
+    const userId = session?.user?.id
 
-    // Fallback jika dipanggil via API key
-    if (!userId) {
-      const authHeader = req.headers.get('authorization')
-      const expectedKey = process.env.QUICK_CAPTURE_API_KEY
-      if (authHeader && authHeader.startsWith('Bearer ') && authHeader.slice(7).trim() === expectedKey) {
-        const defaultEmail = process.env.QUICK_CAPTURE_DEFAULT_USER || 'muhamad.iqbal70@gmail.com'
-        const u = await prisma.user.findFirst({ where: { OR: [{ id: defaultEmail }, { email: defaultEmail }] }, select: { id: true } })
-        if (u) userId = u.id
-      }
-    }
 
     if (!userId) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
     }
+
+    const denied = await consentRequired(userId, 'healthAnalysis')
+    if (denied) return denied
 
     // 1. Ambil Pengaturan AI Pengguna
     const userSettings = await prisma.userSettings.findUnique({
@@ -59,7 +54,7 @@ export async function POST(req: NextRequest) {
 
     // 2. Tarik Data Kesehatan 30 Hari Terakhir
     const healthData = await prisma.healthMetric.findMany({
-      where: { userId },
+      where: { userId, walletId: null, date: { gte: new Date(Date.now() - 30 * 86400000) } },
       orderBy: { date: 'asc' },
       take: 30,
     })
@@ -168,9 +163,9 @@ FORMAT OUTPUT (Wajib format Markdown rapi):
 
       if ((is502 || isTimeout) && provider === 'custom' && userSettings?.customEndpoint) {
         // Fallback: kirim streaming request langsung ke custom endpoint, kumpulkan chunk sendiri
-        console.log('[AI-CORRELATION] Non-streaming gagal, fallback ke streaming...')
-        const baseUrl = userSettings.customEndpoint.replace(/\/+$/, '')
+        const baseUrl = approvedEndpoint(userSettings.customEndpoint)
         const streamRes = await fetch(`${baseUrl}/chat/completions`, {
+          redirect: 'error',
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -241,11 +236,10 @@ FORMAT OUTPUT (Wajib format Markdown rapi):
       totalExpenses: totalSpent,
     })
   } catch (error: any) {
-    console.error('AI Health correlation error:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Gagal menghasilkan analisis korelasi AI.',
+        error: 'Gagal menghasilkan analisis korelasi AI.',
       },
       { status: 500 }
     )

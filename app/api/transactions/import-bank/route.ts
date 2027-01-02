@@ -1,3 +1,4 @@
+import { tooLarge } from '@/lib/account-guard'
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -15,13 +16,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    if (await tooLarge(request, 4 * 1024 * 1024)) return NextResponse.json({ error: 'File terlalu besar' }, { status: 413 })
+
     const formData = await request.formData();
     const file = formData.get('file') as File;
     const walletId = formData.get('walletId') as string;
     const bankFormatName = formData.get('bankFormat') as string;
     const skipDuplicates = formData.get('skipDuplicates') === 'true';
 
-    if (!file) {
+    if (!(file instanceof Blob)) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
@@ -43,6 +46,9 @@ export async function POST(request: NextRequest) {
 
     // Read file content
     const csvContent = await file.text();
+    if (csvContent.includes('\0') || csvContent.split(/\r\n?|\n/, 10002).length > 10001) {
+      return NextResponse.json({ error: 'CSV tidak valid atau melebihi batas baris.' }, { status: 400 });
+    }
 
     // Detect or use specified bank format
     let bankFormat = bankFormatName 
@@ -56,12 +62,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log('[IMPORT-BANK] Using bank format:', bankFormat.name);
-
     // Parse transactions
     const parsedTransactions = parseBankStatement(csvContent, bankFormat);
-
-    console.log('[IMPORT-BANK] Parsed transactions:', parsedTransactions.length);
 
     if (parsedTransactions.length === 0) {
       return NextResponse.json(
@@ -130,8 +132,7 @@ export async function POST(request: NextRequest) {
 
         importedCount++;
       } catch (error) {
-        console.error('[IMPORT-BANK] Error importing transaction:', error);
-        errors.push(`Failed to import: ${transaction.description}`);
+        errors.push('Failed to import transaction');
       }
     }
 
@@ -144,9 +145,8 @@ export async function POST(request: NextRequest) {
       message: `Successfully imported ${importedCount} transactions${duplicateCount > 0 ? ` (${duplicateCount} duplicates skipped)` : ''}`,
     });
   } catch (error) {
-    console.error('[IMPORT-BANK] Error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to import bank statement' },
+      { error: 'Failed to import bank statement' },
       { status: 500 }
     );
   }

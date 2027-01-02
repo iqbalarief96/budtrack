@@ -215,7 +215,7 @@ export default function HealthDashboardPage() {
     const formData = new FormData()
     formData.append('file', file)
     if (selectedWallet) formData.append('wallet', selectedWallet)
-    const toastId = toast.loading('Membaca metrik timbangan via AI Vision...')
+    const toastId = toast.loading('Membaca timbangan dengan OCR lokal…')
     try {
       const res = await fetch('/api/health/scan-report', { method: 'POST', body: formData })
       const json = await res.json()

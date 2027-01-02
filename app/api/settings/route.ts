@@ -1,3 +1,5 @@
+import { approvedEndpoint } from '@/lib/approved-endpoint'
+import { publicSettings, resolveChanges } from '@/lib/settings-privacy'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -21,12 +23,8 @@ export async function GET() {
       }
     })
 
-    return NextResponse.json({
-      ...(settings || {}),
-      customEndpoint: settings?.provider === 'custom' ? settings.customEndpoint : null
-    })
+    return NextResponse.json(publicSettings(settings))
   } catch (error) {
-    console.error('Error fetching settings:', error)
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -46,13 +44,19 @@ export async function PUT(request: Request) {
       )
     }
 
-    const body = await request.json()
-    const { currency, language, theme, colorTheme, provider, apiKey, deepseekApiKey, openrouterApiKey, zaiApiKey, customApiKey, openaiApiKey, geminiApiKey, googleVisionCredentials, customEndpoint, selectedModel } = body
+    const body = await resolveChanges(session.user.id, await request.json()).catch(() => null)
+    if (!body) return NextResponse.json({ error: 'Periksa provider dan isi ulang kunci bila tujuan berubah.' }, { status: 400 })
+    const { currency, language, theme, colorTheme, provider, apiKey, deepseekApiKey, openrouterApiKey, zaiApiKey, customApiKey, openaiApiKey, geminiApiKey, googleVisionCredentials, customEndpoint, selectedModel } = body as Partial<import('@prisma/client').UserSettings>
     const normalizedCustomEndpoint = typeof customEndpoint === 'string' ? customEndpoint.trim() : ''
     const effectiveProvider = normalizedCustomEndpoint ? 'custom' : provider
     const effectiveCustomApiKey = effectiveProvider === 'custom' ? (customApiKey || apiKey) : customApiKey
     const savedCustomEndpoint = effectiveProvider === 'custom' ? normalizedCustomEndpoint : null
 
+    if (effectiveProvider === 'custom') {
+      try { approvedEndpoint(savedCustomEndpoint) } catch {
+        return NextResponse.json({ error: 'Endpoint AI belum disetujui.' }, { status: 400 })
+      }
+    }
     // First check if user exists
     const user = await prisma.user.findUnique({
       where: {
@@ -68,7 +72,12 @@ export async function PUT(request: Request) {
     }
 
     // Then try to update or create settings
-    const settings = await prisma.userSettings.upsert({
+    const settings = await prisma.$transaction(async tx => {
+      const previous = await tx.userSettings.findUnique({ where: { userId: user.id } })
+      if (previous && (previous.provider !== effectiveProvider || previous.customEndpoint !== savedCustomEndpoint)) {
+        await tx.privacyConsent.deleteMany({ where: { userId: user.id } })
+      }
+      return tx.userSettings.upsert({
       where: {
         userId: session.user.id
       },
@@ -107,11 +116,11 @@ export async function PUT(request: Request) {
         customEndpoint: savedCustomEndpoint,
         selectedModel
       }
+      })
     })
 
-    return NextResponse.json(settings)
+    return NextResponse.json(publicSettings(settings))
   } catch (error) {
-    console.error('Error updating settings:', error)
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

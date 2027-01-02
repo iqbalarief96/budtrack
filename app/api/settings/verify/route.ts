@@ -1,3 +1,5 @@
+import { approvedEndpoint } from '@/lib/approved-endpoint'
+import { providerSecret } from '@/lib/settings-privacy'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -9,7 +11,7 @@ const BASE_URLS: Record<string, string> = {
 }
 
 function baseUrlFor(provider: string, customEndpoint?: string) {
-  const base = provider === 'custom' ? customEndpoint : BASE_URLS[provider]
+  const base = provider === 'custom' ? approvedEndpoint(customEndpoint) : BASE_URLS[provider]
   if (!base) throw new Error(provider === 'custom' ? 'Custom endpoint is required' : 'Invalid provider')
   return base.replace(/\/+$/, '')
 }
@@ -37,7 +39,7 @@ async function verifyChatbotKey(
   const baseUrl = baseUrlFor(provider, customEndpoint)
 
   // Try normal non-streaming first
-  let response = await fetch(`${baseUrl}/chat/completions`, {
+  let response = await fetch(`${baseUrl}/chat/completions`, { redirect: 'error', signal: AbortSignal.timeout(15000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -56,7 +58,7 @@ async function verifyChatbotKey(
   // If failed with 502 (e.g. streaming translation issue in proxy gateway like 9router-go), retry with stream: true
   if (!response.ok && response.status === 502) {
     try {
-      const streamResponse = await fetch(`${baseUrl}/chat/completions`, {
+      const streamResponse = await fetch(`${baseUrl}/chat/completions`, { redirect: 'error', signal: AbortSignal.timeout(15000),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -91,7 +93,8 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { provider, apiKey, selectedModel, customEndpoint, type = 'chatbot' } = body
+    const { provider, selectedModel, customEndpoint, type = 'chatbot' } = body
+    const apiKey = await providerSecret(session.user.id, type === 'chatbot' ? provider : type, body.apiKey, customEndpoint).catch(() => '')
 
     if (!apiKey) {
       return NextResponse.json({ error: 'API key is required' }, { status: 400 })
@@ -99,7 +102,7 @@ export async function POST(request: Request) {
 
     if (type === 'openai') {
       try {
-        const response = await fetch('https://api.openai.com/v1/models', {
+        const response = await fetch('https://api.openai.com/v1/models', { redirect: 'error', signal: AbortSignal.timeout(10000),
           headers: { 'Authorization': `Bearer ${apiKey}` },
         })
         if (!response.ok) throw new Error('Invalid OpenAI API Key')
@@ -111,7 +114,7 @@ export async function POST(request: Request) {
 
     if (type === 'gemini') {
       try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`)
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': apiKey }, redirect: 'error', signal: AbortSignal.timeout(10000) })
         if (!response.ok) throw new Error('Invalid Gemini API Key')
         return NextResponse.json({ success: true, message: 'Gemini API Key verified' })
       } catch {
@@ -133,7 +136,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: true, message: 'Chatbot API key verified successfully' })
       } catch (error) {
         return NextResponse.json(
-          { error: error instanceof Error ? error.message : 'Chatbot API key verification failed' },
+          { error: 'Chatbot API key verification failed' },
           { status: 400 }
         )
       }

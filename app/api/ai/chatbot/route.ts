@@ -1,3 +1,4 @@
+import { consentRequired } from '@/lib/privacy-consent'
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -18,12 +19,15 @@ export async function POST(request: NextRequest) {
     // Get user session
     const session = await getServerSession(authOptions);
 
-    if (!session?.user?.email) {
+    if (!session?.user?.email || !session.user.id) {
       return new NextResponse(
         JSON.stringify({ error: 'Unauthorized' }),
         { status: 401 }
       );
     }
+
+    const denied = await consentRequired(session.user.id, 'chatbot')
+    if (denied) return denied
 
     // Parse request body
     const body = await request.json();
@@ -51,7 +55,7 @@ export async function POST(request: NextRequest) {
 
     // Get user data
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { id: session.user.id },
       include: {
         settings: true,
       },
@@ -120,7 +124,7 @@ export async function POST(request: NextRequest) {
             status: 200,
             headers: {
               'Content-Type': 'text/event-stream; charset=utf-8',
-              'Cache-Control': 'no-cache, no-transform',
+              'Cache-Control': 'private, no-store, no-transform',
               'X-Accel-Buffering': 'no',
             },
           });
@@ -155,22 +159,9 @@ export async function POST(request: NextRequest) {
         }).join('\n')
       : 'Tidak ada goal aktif.'
 
-    const h = crossDomain.health
-    const healthBlock = h
-      ? [
-          h.weight != null ? `Berat: ${h.weight} kg` : null,
-          h.bodyFat != null ? `Lemak tubuh: ${h.bodyFat}%` : null,
-          h.bmi != null ? `BMI: ${h.bmi}` : null,
-          h.avgSteps != null ? `Rata-rata langkah: ${Math.round(h.avgSteps)}/hari` : null,
-          h.avgSleep != null ? `Rata-rata tidur: ${h.avgSleep.toFixed(1)} jam` : null,
-          h.avgRestingHr != null ? `RHR: ${Math.round(h.avgRestingHr)} bpm` : null,
-        ].filter(Boolean).join(' | ')
-      : 'Belum ada data kesehatan.'
-
     // Create context for AI
     const context = `
     Data Keuangan Pengguna:
-    Nama: ${user.name || 'Pengguna'}
     Total Saldo: ${formatCurrency(financialData.totalBalance)}
     Dompet Terpilih: ${wallet ? `${wallet.name} (${formatCurrency(wallet.balance)})` : 'Semua dompet'}
 
@@ -192,7 +183,7 @@ export async function POST(request: NextRequest) {
     ${financialData.transactions
       .filter(t => t.type === 'EXPENSE')
       .slice(0, 10)
-      .map(t => `- ${t.description}: ${formatCurrency(Math.abs(t.amount))} (${t.category?.name || 'Tanpa Kategori'})`)
+      .map(t => `- ${formatCurrency(Math.abs(t.amount))} (${t.category?.name || 'Tanpa Kategori'})`)
       .join('\n')
     }
 
@@ -223,9 +214,6 @@ export async function POST(request: NextRequest) {
 
     === TARGET KEUANGAN (GOALS) ===
     ${goalBlock}
-
-    === DATA KESEHATAN (7 hari terakhir) ===
-    ${healthBlock}
 
     Lu adalah Financial Advisor profesional world-class yang ahli banget dalam personal finance dan wealth management. Berikan analisis data keuangan dengan sangat tajam dan mendalam, insights yang actionable, dan rekomendasi tingkat tinggi.
 
@@ -317,7 +305,7 @@ export async function POST(request: NextRequest) {
             controller.enqueue(encoder.encode(sse('done', {})));
             controller.close();
           } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown chatbot stream error';
+            const message = 'Chatbot sedang tidak tersedia.';
             if (detectedActions.length > 0) {
               controller.enqueue(encoder.encode(sse('text', { delta: 'Gw siapin Suggested Action dulu. AI text lagi error, tapi action masih bisa lo review.' })));
               controller.enqueue(encoder.encode(sse('done', {})));
@@ -334,7 +322,7 @@ export async function POST(request: NextRequest) {
         status: 200,
         headers: {
           'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
+          'Cache-Control': 'private, no-store, no-transform',
           'X-Accel-Buffering': 'no',
         },
       });
@@ -353,28 +341,14 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ response: aiResponse });
   } catch (error) {
-    // Log detailed error info
-    if (error instanceof Error) {
-      console.error('Error in chatbot API:', {
-        message: error.message,
-        stack: error.stack,
-        name: error.name
-      });
-    } else {
-      console.error('Unknown error in chatbot API:', error);
-    }
-
-    // Return more descriptive error
     return new NextResponse(
       JSON.stringify({
         error: 'Failed to process request',
-        details: error instanceof Error ? error.message : 'Unknown error'
       }),
       { status: 500 }
     );
   }
 }
-
 
 function sse(event: string, data: unknown) {
   return `event: ${event}
@@ -415,25 +389,16 @@ function sanitizeHistory(history: unknown): ChatHistoryItem[] {
   return budgeted;
 }
 
-// Helper: cross-domain snapshot (credit card installments, goals, health)
+// Helper: cross-domain snapshot (credit card installments, goals)
 async function getCrossDomainSnapshot(userId: string) {
   const empty = {
     cards: [] as Array<{ name: string; currentBalance: number; creditLimit: number; dueDay: number }>,
     installments: [] as Array<{ merchant: string; term: number; tenor: number; amount: number; date: Date }>,
     goals: [] as Array<{ name: string; current: number; target: number; deadline: Date | null; status: string }>,
-    health: null as null | {
-      weight: number | null
-      bodyFat: number | null
-      bmi: number | null
-      avgSteps: number | null
-      avgSleep: number | null
-      avgRestingHr: number | null
-      days: number
-    },
   }
 
   try {
-    const [cards, installmentTx, goals, healthRows] = await Promise.all([
+    const [cards, installmentTx, goals] = await Promise.all([
       prisma.creditCard.findMany({
         where: { userId, status: 'active' },
         select: { name: true, currentBalance: true, creditLimit: true, dueDay: true },
@@ -455,15 +420,6 @@ async function getCrossDomainSnapshot(userId: string) {
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
-      prisma.healthMetric.findMany({
-        where: { userId },
-        orderBy: { date: 'desc' },
-        take: 7,
-        select: {
-          weight: true, bodyFat: true, bmi: true, steps: true,
-          sleepHours: true, restingHeartRate: true,
-        },
-      }),
     ])
 
     empty.cards = cards
@@ -476,24 +432,7 @@ async function getCrossDomainSnapshot(userId: string) {
     }))
     empty.goals = goals
 
-    if (healthRows.length > 0) {
-      const latest = healthRows[0]
-      const avg = (pick: (r: typeof healthRows[number]) => number | null) => {
-        const vals = healthRows.map(pick).filter((v): v is number => typeof v === 'number')
-        return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
-      }
-      empty.health = {
-        weight: latest.weight,
-        bodyFat: latest.bodyFat,
-        bmi: latest.bmi,
-        avgSteps: avg(r => r.steps),
-        avgSleep: avg(r => r.sleepHours),
-        avgRestingHr: avg(r => r.restingHeartRate),
-        days: healthRows.length,
-      }
-    }
   } catch (error) {
-    console.error('Error getting cross-domain snapshot:', error)
   }
 
   return empty
@@ -695,7 +634,6 @@ async function getFinancialData(userId: string, walletId?: string) {
             category: budget.category?.name || 'Uncategorized',
           };
         } catch (error) {
-          console.error(`Error processing budget ${budget.id}:`, error);
           // Return default values on error
           return {
             id: budget.id,
@@ -728,7 +666,6 @@ async function getFinancialData(userId: string, walletId?: string) {
       monthlyStats
     };
   } catch (error) {
-    console.error('Error getting financial data:', error);
     // Return empty data on error
     return {
       totalBalance: 0,

@@ -1,3 +1,4 @@
+import { csvCell } from '@/lib/csv-cell'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -65,20 +66,12 @@ export async function GET(req: NextRequest) {
 
     // Bangun CSV
     const headers = ['Tanggal', 'Deskripsi', 'Kategori', 'Dompet', 'Tipe', 'Nominal']
-    const escapeCsv = (str: string | null | undefined): string => {
-      if (!str) return ''
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`
-      }
-      return str
-    }
-
     const rows = transactions.map((t) => [
       t.date.toISOString().slice(0, 10),
-      escapeCsv(t.description || ''),
-      escapeCsv(t.category?.name || 'Lain-lain'),
-      escapeCsv(t.wallet?.name || '-'),
-      t.type,
+      csvCell(t.description || ''),
+      csvCell(t.category?.name || 'Lain-lain'),
+      csvCell(t.wallet?.name || '-'),
+      csvCell(t.type),
       t.amount.toString(),
     ].join(','))
 
@@ -88,12 +81,12 @@ export async function GET(req: NextRequest) {
     return new NextResponse(csvContent, {
       status: 200,
       headers: {
+        'Cache-Control': 'private, no-store',
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="budtrack-transaksi-${dateStr}.csv"`,
       },
     })
   } catch (error: any) {
-    console.error('Export transactions error:', error)
-    return NextResponse.json({ error: error.message || 'Gagal export data' }, { status: 500 })
+    return NextResponse.json({ error: 'Gagal export data' }, { status: 500 })
   }
 }

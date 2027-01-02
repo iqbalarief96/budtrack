@@ -1,3 +1,4 @@
+import { tooLarge } from '@/lib/account-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -7,31 +8,25 @@ import { ReceiptData } from '@/lib/receipt-scanner'
 // POST /api/transactions/from-receipt - Save confirmed receipt data
 export async function POST(request: NextRequest) {
   try {
-    console.log('[FROM-RECEIPT] Request received')
 
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
-      console.log('[FROM-RECEIPT] Unauthorized - no session')
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    if (await tooLarge(request, 512 * 1024)) return NextResponse.json({ error: 'File terlalu besar' }, { status: 413 })
+
     const body = await request.json()
+    if (body?.confirmed !== true) return NextResponse.json({ error: 'Konfirmasi struk diperlukan.' }, { status: 400 })
     const { data, walletId, categoryId } = body as {
       data: ReceiptData
       walletId: string
       categoryId?: string
     }
 
-    console.log('[FROM-RECEIPT] Received data:', {
-      itemsCount: data?.items?.length,
-      totalAmount: data?.transaction?.total_amount,
-      walletId,
-      categoryId,
-      fullData: JSON.stringify(data, null, 2)
-    })
-
     // Validate data
-    if (!data || !data.transaction || !data.items || !walletId) {
+    if (!data || !data.transaction || !Array.isArray(data.items) || !data.items.length || data.items.length > 500 ||
+        !Number.isFinite(data.transaction.total_amount) || data.transaction.total_amount <= 0 || !walletId) {
       return NextResponse.json(
         { error: 'Invalid data. Missing required fields.' },
         { status: 400 }
@@ -72,13 +67,9 @@ export async function POST(request: NextRequest) {
           color: '#10B981',
         },
       })
-      console.log('[FROM-RECEIPT] Created new category:', category.id)
     }
 
-    console.log('[FROM-RECEIPT] Using category:', category.id, category.name)
-
     // Create transaction with items in a single database operation
-    console.log('[FROM-RECEIPT] Creating transaction with items...')
     const transaction = await prisma.transaction.create({
       data: {
         userId: session.user.id,
@@ -108,19 +99,14 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    console.log('[FROM-RECEIPT] Success! Created transaction:', transaction.id)
-    console.log('[FROM-RECEIPT] Created items:', transaction.items.length)
-
     return NextResponse.json({
       success: true,
       transaction,
       message: `Transaction created with ${transaction.items.length} items!`,
     })
   } catch (error) {
-    console.error('[FROM-RECEIPT] Error:', error)
-    console.error('[FROM-RECEIPT] Error stack:', error instanceof Error ? error.stack : 'No stack trace')
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to create transaction' },
+      { error: 'Failed to create transaction' },
       { status: 500 }
     )
   }
